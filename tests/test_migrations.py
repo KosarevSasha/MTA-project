@@ -510,3 +510,73 @@ def test_packaged_manifest_detects_missing_script(tmp_path, monkeypatch):
     monkeypatch.setattr(migrations, "RESOURCE_ROOT", tmp_path)
     with pytest.raises(MigrationError, match="manifest mismatch"):
         discover(tmp_path)
+
+
+def test_data_dependent_migration_uses_independent_schema(
+    historical, tmp_path, migration_root
+):
+    root, directory = migration_root
+    schema = "ALTER TABLE sales ADD COLUMN received_at TEXT;"
+    (directory / "002_extend.schema.sql").write_text(schema, encoding="utf-8")
+    (directory / "002_extend.sql").write_text(
+        schema + "CREATE TABLE migration_check (n INTEGER CHECK (n > 0));"
+        "INSERT INTO migration_check SELECT COUNT(*) FROM sales;"
+        "DROP TABLE migration_check;",
+        encoding="utf-8",
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    assert apply_pending(historical, tmp_path / "backup.db", root=root) == [2]
+    assert inspect(historical, root=root) == 2
+
+
+def test_reference_mismatch_rolls_back(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_extend.sql").write_text(
+        "ALTER TABLE sales ADD COLUMN received_at TEXT;", encoding="utf-8"
+    )
+    (directory / "002_extend.schema.sql").write_text(
+        "ALTER TABLE sales ADD COLUMN received_at INTEGER;", encoding="utf-8"
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(MigrationError, match="Unrecognized operational schema"):
+        apply_pending(historical, tmp_path / "backup.db", root=root)
+    assert inspect(historical, root=root) == 1
+    with closing(sqlite3.connect(historical)) as conn:
+        assert "received_at" not in [
+            row[1] for row in conn.execute("PRAGMA table_info(sales)")
+        ]
+
+
+@pytest.mark.parametrize("reference_changed", [True, False])
+def test_migration_pair_checksum(historical, tmp_path, migration_root, reference_changed):
+    root, directory = migration_root
+    script = directory / "002_extend.sql"
+    reference = directory / "002_extend.schema.sql"
+    for path in (script, reference):
+        path.write_text("ALTER TABLE sales ADD COLUMN received_at TEXT;", encoding="utf-8")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    assert apply_pending(historical, tmp_path / "backup.db", root=root) == [2]
+    changed = reference if reference_changed else script
+    with changed.open("a", encoding="utf-8") as file:
+        file.write("\n-- changed\n")
+    with pytest.raises(MigrationError, match="checksum"):
+        inspect(historical, root=root)
+
+
+def test_orphan_reference_refused(migration_root):
+    root, directory = migration_root
+    (directory / "002_missing.schema.sql").write_text("SELECT 1;", encoding="utf-8")
+    with pytest.raises(MigrationError, match="Orphan reference"):
+        discover(root)
+
+
+def test_packaged_reference_required(tmp_path, monkeypatch):
+    from mta_project.maintenance import migrations
+
+    directory = tmp_path / "migrations" / "operational"
+    directory.mkdir(parents=True)
+    (directory / "002_extend.sql").write_text("SELECT 1;", encoding="utf-8")
+    (directory / "manifest.txt").write_text("002_extend.sql\n", encoding="utf-8")
+    monkeypatch.setattr(migrations, "RESOURCE_ROOT", tmp_path)
+    with pytest.raises(MigrationError, match="Missing reference schema script"):
+        discover(tmp_path)

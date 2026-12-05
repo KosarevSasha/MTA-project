@@ -92,6 +92,7 @@ class Migration:
     version: int
     name: str
     sql: str
+    reference_sql: str | None = None
 
     @property
     def rebuild(self) -> bool:
@@ -100,19 +101,31 @@ class Migration:
 
     @property
     def checksum(self) -> str:
-        return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
+        if self.reference_sql is None:
+            return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(b"MTA migration pair v1\0")
+        for script in (self.sql, self.reference_sql):
+            data = script.encode("utf-8")
+            digest.update(len(data).to_bytes(8, "big"))
+            digest.update(data)
+        return digest.hexdigest()
 
 
 def discover(root: Path = RESOURCE_ROOT) -> list[Migration]:
     directory = root / "migrations" / "operational"
     if not directory.is_dir():
         raise MigrationError("Missing operational migration directory")
-    files = sorted(directory.glob("*.sql"))
+    all_files = sorted(directory.glob("*.sql"))
+    files = [path for path in all_files if not path.name.endswith(".schema.sql")]
     if root.resolve() == RESOURCE_ROOT.resolve():
         manifest = directory / "manifest.txt"
         expected = manifest.read_text(encoding="utf-8").splitlines()
-        if [path.name for path in files] != expected:
+        if [path.name for path in all_files] != expected:
             raise MigrationError("Operational migration manifest mismatch")
+    companions = {path.name for path in all_files if path.name.endswith(".schema.sql")}
+    expected_companions = {path.stem + ".schema.sql" for path in files}
+    if not companions.issubset(expected_companions):
+        raise MigrationError("Orphan reference schema script")
     result = []
     for path in files:
         match = re.fullmatch(r"([0-9]{3})_([a-z][a-z0-9_]*)\.sql", path.name)
@@ -121,7 +134,12 @@ def discover(root: Path = RESOURCE_ROOT) -> list[Migration]:
         version = int(match[1])
         if version != len(result) + BASELINE_VERSION + 1:
             raise MigrationError("Migration versions must be consecutive from 002")
-        result.append(Migration(version, match[2], path.read_text(encoding="utf-8")))
+        sql = path.read_text(encoding="utf-8")
+        companion = path.with_suffix(".schema.sql")
+        reference = companion.read_text(encoding="utf-8") if companion.is_file() else None
+        if root.resolve() == RESOURCE_ROOT.resolve() and reference is None:
+            raise MigrationError(f"Missing reference schema script: {companion.name}")
+        result.append(Migration(version, match[2], sql, reference))
     return result
 
 
@@ -196,15 +214,18 @@ def _version(conn: sqlite3.Connection, scripts: list[bytes],
     expected.extend((m.version, m.name, m.checksum) for m in available)
     if not rows or rows != expected[:len(rows)]:
         raise MigrationError("Unsupported migration history or checksum mismatch")
-    # Replay applied DDL in an isolated empty database. Data-dependent
-    # migration checks belong to the actual apply transaction.
+    # Production migrations have independent schema-only reference scripts.
+    # Custom DEV roots may still replay legacy self-contained fixtures.
     with closing(sqlite3.connect(":memory:")) as reference:
         for script in scripts:
             reference.executescript(script.decode("utf-8"))
         reference.execute(LEDGER_SQL)
         for migration in available[:len(rows) - 1]:
             with _migration_transaction(reference, rebuild=migration.rebuild):
-                _execute_script(reference, migration.sql)
+                _execute_script(
+                    reference,
+                    migration.sql if migration.reference_sql is None else migration.reference_sql,
+                )
                 _integrity(reference)
         if _schema(conn) != _schema(reference):
             raise MigrationError("Unrecognized operational schema; manual review required")
