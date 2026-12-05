@@ -10,7 +10,10 @@ from mta_project.maintenance.migrations import (
     ROOT,
     MigrationError,
     apply_baseline,
+    apply_pending,
+    discover,
     inspect,
+    plan,
 )
 
 
@@ -104,3 +107,85 @@ def test_baseline_accepts_cross_platform_line_endings(tmp_path, line_ending):
     assert inspect(path, root=scripts_root) == 0
     assert apply_baseline(path, tmp_path / "backup.db", root=scripts_root)
     assert inspect(path, root=scripts_root) == 1
+
+
+@pytest.fixture
+def migration_root(tmp_path):
+    root = tmp_path / "migration-root"
+    directory = root / "migrations" / "operational"
+    directory.mkdir(parents=True)
+    for name in BASELINE_FILES:
+        (root / name).write_bytes((ROOT / name).read_bytes())
+    return root, directory
+
+
+def test_ordered_migrations(legacy, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_first.sql").write_text(
+        "CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('a;b');"
+    )
+    (directory / "003_second.sql").write_text(
+        "ALTER TABLE example ADD COLUMN extra INTEGER;"
+    )
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    assert plan(legacy, root=root) == [2, 3]
+    assert apply_pending(legacy, tmp_path / "before.db", root=root) == [2, 3]
+    assert inspect(legacy, root=root) == 3
+    assert inspect(tmp_path / "before.db", root=root) == 1
+    assert plan(legacy, root=root) == []
+    assert apply_pending(legacy, tmp_path / "unused.db", root=root) == []
+    assert not (tmp_path / "unused.db").exists()
+    with closing(sqlite3.connect(legacy)) as conn:
+        assert conn.execute("SELECT * FROM example").fetchall() == [("a;b", None)]
+
+
+def test_failed_migration_rolls_back_and_stops(legacy, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_first.sql").write_text("CREATE TABLE example (x INTEGER);")
+    (directory / "003_broken.sql").write_text(
+        "ALTER TABLE example ADD COLUMN y INTEGER; INSERT INTO missing VALUES (1);"
+    )
+    (directory / "004_later.sql").write_text("CREATE TABLE later (x INTEGER);")
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    with pytest.raises(sqlite3.OperationalError):
+        apply_pending(legacy, tmp_path / "before.db", root=root)
+    assert inspect(legacy, root=root) == 2
+    assert plan(legacy, root=root) == [3, 4]
+    with closing(sqlite3.connect(legacy)) as conn:
+        assert [row[1] for row in conn.execute("PRAGMA table_info(example)")] == ["x"]
+        assert conn.execute(
+            "SELECT name FROM sqlite_schema WHERE name = 'later'"
+        ).fetchone() is None
+
+
+@pytest.mark.parametrize("sql", [
+    "COMMIT;",
+    "SAVEPOINT hidden;",
+    "PRAGMA foreign_keys = OFF;",
+    "DELETE FROM schema_migrations;",
+])
+def test_migration_cannot_bypass_transaction(legacy, tmp_path, migration_root, sql):
+    root, directory = migration_root
+    (directory / "002_bad.sql").write_text("CREATE TABLE example (x INTEGER);" + sql)
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    with pytest.raises(sqlite3.DatabaseError):
+        apply_pending(legacy, tmp_path / "before.db", root=root)
+    assert inspect(legacy, root=root) == 1
+
+
+def test_migration_version_gap_refused(migration_root):
+    root, directory = migration_root
+    (directory / "003_skip.sql").write_text("SELECT 1;")
+    with pytest.raises(MigrationError, match="consecutive"):
+        discover(root)
+
+
+def test_applied_script_change_refused(legacy, tmp_path, migration_root):
+    root, directory = migration_root
+    script = directory / "002_first.sql"
+    script.write_text("CREATE TABLE example (x INTEGER);")
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    apply_pending(legacy, tmp_path / "before.db", root=root)
+    script.write_text("CREATE TABLE example (x TEXT);")
+    with pytest.raises(MigrationError, match="checksum"):
+        inspect(legacy, root=root)

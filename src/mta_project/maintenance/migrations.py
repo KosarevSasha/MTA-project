@@ -2,9 +2,11 @@
 
 import argparse
 import hashlib
+import re
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -82,20 +84,93 @@ def _integrity(conn: sqlite3.Connection):
         raise MigrationError("Foreign key check failed")
 
 
-def _version(conn: sqlite3.Connection, scripts: list[bytes]) -> int:
+@dataclass(frozen=True)
+class Migration:
+    version: int
+    name: str
+    sql: str
+
+    @property
+    def checksum(self) -> str:
+        return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
+
+
+def discover(root: Path = ROOT) -> list[Migration]:
+    directory = root / "migrations" / "operational"
+    result = []
+    for path in sorted(directory.glob("*.sql")):
+        match = re.fullmatch(r"([0-9]{3})_([a-z][a-z0-9_]*)\.sql", path.name)
+        if match is None:
+            raise MigrationError(f"Invalid migration filename: {path.name}")
+        version = int(match[1])
+        if version != len(result) + BASELINE_VERSION + 1:
+            raise MigrationError("Migration versions must be consecutive from 002")
+        result.append(Migration(version, match[2], path.read_text(encoding="utf-8")))
+    return result
+
+
+def _authorize(action, arg1, arg2, database, trigger):
+    # Scripts are trusted repository assets, but cannot end the transaction,
+    # alter connection settings, attach databases or write the migration ledger.
+    if action in (
+        sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT,
+        sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA,
+    ):
+        return sqlite3.SQLITE_DENY
+    if "schema_migrations" in (arg1, arg2):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
+def _execute_script(conn: sqlite3.Connection, sql: str):
+    # executescript() may implicitly commit. Execute complete statements
+    # individually, including statements containing quoted semicolons.
+    conn.set_authorizer(_authorize)
+    try:
+        pending = ""
+        for char in sql:
+            pending += char
+            if char == ";" and sqlite3.complete_statement(pending):
+                conn.execute(pending)
+                pending = ""
+        if pending.strip():
+            # SQLite accepts trailing comments; reject incomplete SQL.
+            if sqlite3.complete_statement(pending + "\n;"):
+                conn.execute(pending + "\n;")
+            else:
+                raise MigrationError("Incomplete migration SQL")
+    finally:
+        conn.set_authorizer(None)
+
+
+def _version(conn: sqlite3.Connection, scripts: list[bytes],
+             migrations: list[Migration] | None = None) -> int:
     registered = conn.execute(
         "SELECT 1 FROM sqlite_schema WHERE name = 'schema_migrations'"
     ).fetchone() is not None
-    if _schema(conn) != _expected(scripts, registered=registered):
-        raise MigrationError("Unrecognized operational schema; manual review required")
     if not registered:
+        if _schema(conn) != _expected(scripts, registered=False):
+            raise MigrationError("Unrecognized operational schema; manual review required")
         return 0
     rows = conn.execute(
         "SELECT version, name, checksum FROM schema_migrations ORDER BY version"
     ).fetchall()
-    if rows != [(BASELINE_VERSION, "baseline", _checksum(scripts))]:
+    available = migrations or []
+    expected = [(BASELINE_VERSION, "baseline", _checksum(scripts))]
+    expected.extend((m.version, m.name, m.checksum) for m in available)
+    if not rows or rows != expected[:len(rows)]:
         raise MigrationError("Unsupported migration history or checksum mismatch")
-    return BASELINE_VERSION
+    # Replay applied DDL in an isolated empty database. Data-dependent
+    # migration checks belong to the actual apply transaction.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        for script in scripts:
+            reference.executescript(script.decode("utf-8"))
+        reference.execute(LEDGER_SQL)
+        for migration in available[:len(rows) - 1]:
+            _execute_script(reference, migration.sql)
+        if _schema(conn) != _schema(reference):
+            raise MigrationError("Unrecognized operational schema; manual review required")
+    return len(rows)
 
 
 def inspect(path: Path, *, root: Path = ROOT) -> int:
@@ -103,12 +178,13 @@ def inspect(path: Path, *, root: Path = ROOT) -> int:
     scripts = _scripts(root)
     with _connect(path) as conn:
         conn.execute("BEGIN")
-        version = _version(conn, scripts)
+        version = _version(conn, scripts, discover(root))
         _integrity(conn)
         return version
 
 
-def _backup(source: Path, destination: Path, scripts: list[bytes]):
+def _backup(source: Path, destination: Path, scripts: list[bytes],
+            migrations: list[Migration] | None = None, version: int = 0):
     if source.resolve() == destination.resolve():
         raise MigrationError("Backup must be a different file")
     # Exclusive creation: never overwrite an existing backup.
@@ -118,8 +194,8 @@ def _backup(source: Path, destination: Path, scripts: list[bytes]):
         with _connect(source) as src, closing(sqlite3.connect(destination)) as dst:
             src.backup(dst)
             _integrity(dst)
-            if _version(dst, scripts) != 0:
-                raise MigrationError("Backup is not an unversioned baseline")
+            if _version(dst, scripts, migrations) != version:
+                raise MigrationError("Backup schema version mismatch")
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
@@ -159,6 +235,59 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
     return True
 
 
+def plan(path: Path, *, root: Path = ROOT) -> list[int]:
+    version = inspect(path, root=root)
+    return list(range(version + 1, BASELINE_VERSION + len(discover(root)) + 1))
+
+
+def apply_pending(path: Path, backup: Path, *, root: Path = ROOT) -> list[int]:
+    """Apply each pending migration atomically; stop at the first failure.
+
+    The caller must stop application writers for the entire operation.
+    BASELINE remains an explicit prerequisite.
+    """
+    scripts = _scripts(root)
+    migrations = discover(root)
+    applied = []
+    with _connect(path, writable=True) as conn:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            version = _version(conn, scripts, migrations)
+            _integrity(conn)
+            if version == 0:
+                raise MigrationError("Register BASELINE before applying migrations")
+            if version == BASELINE_VERSION + len(migrations):
+                return []
+            _backup(path, backup, scripts, migrations, version)
+            # Apply the first pending migration under the same lock as backup.
+            migration = migrations[version - BASELINE_VERSION]
+            _apply_one(conn, migration, scripts, migrations)
+            applied.append(migration.version)
+        for migration in migrations[applied[-1] - BASELINE_VERSION:]:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if _version(conn, scripts, migrations) != migration.version - 1:
+                    raise MigrationError("Schema changed during migration sequence")
+                _apply_one(conn, migration, scripts, migrations)
+                applied.append(migration.version)
+    return applied
+
+
+def _apply_one(conn: sqlite3.Connection, migration: Migration,
+               scripts: list[bytes], migrations: list[Migration]):
+    started = time.monotonic()
+    _execute_script(conn, migration.sql)
+    _integrity(conn)
+    conn.execute(
+        "INSERT INTO schema_migrations VALUES (?, ?, ?, ?, ?, ?)",
+        (migration.version, migration.name, migration.checksum,
+         datetime.now(UTC).isoformat(), SERVER_VERSION,
+         int((time.monotonic() - started) * 1000)),
+    )
+    if _version(conn, scripts, migrations) != migration.version:
+        raise MigrationError("Unexpected schema version after migration")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("status", "plan", "check", "apply"))
@@ -169,13 +298,16 @@ def main():
         if args.operation == "apply":
             if args.backup is None:
                 parser.error("apply requires --backup; stop application writers first")
-            changed = apply_baseline(args.db, args.backup)
-            print("Baseline registered" if changed else "Already registered")
+            if inspect(args.db) == 0:
+                apply_baseline(args.db, args.backup)
+                print("Baseline registered; run apply again for pending migrations")
+            else:
+                print(f"Applied migrations: {apply_pending(args.db, args.backup)}")
         else:
             version = inspect(args.db)
             print(f"Operational schema: {version}")
             if args.operation == "plan":
-                print("001 baseline" if version == 0 else "No pending baseline")
+                print(f"Pending versions: {plan(args.db)}")
     except (MigrationError, OSError, sqlite3.Error) as error:
         parser.exit(1, f"Migration refused: {error}\n")
 
