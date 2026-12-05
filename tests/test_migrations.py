@@ -50,13 +50,16 @@ def test_register_and_backup(legacy, tmp_path):
     assert not (tmp_path / "unused.db").exists()
 
 
-def test_missing_database_not_created(tmp_path):
+@pytest.mark.parametrize("apply", [apply_baseline, apply_pending])
+def test_missing_database_not_created(tmp_path, apply):
     missing = tmp_path / "missing.db"
     with pytest.raises(sqlite3.OperationalError):
         inspect(missing)
     with pytest.raises(sqlite3.OperationalError):
-        apply_baseline(missing, tmp_path / "backup.db")
+        apply(missing, tmp_path / "backup.db")
     assert not missing.exists()
+    assert not (tmp_path / "backup.db").exists()
+    assert not (tmp_path / "missing.db.maintenance.lock").exists()
 
 
 def test_unknown_schema_refused(legacy, tmp_path):
