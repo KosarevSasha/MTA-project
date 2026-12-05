@@ -189,3 +189,73 @@ def test_applied_script_change_refused(legacy, tmp_path, migration_root):
     script.write_text("CREATE TABLE example (x TEXT);")
     with pytest.raises(MigrationError, match="checksum"):
         inspect(legacy, root=root)
+
+
+@pytest.fixture
+def historical(legacy):
+    with closing(sqlite3.connect(legacy)) as conn, conn:
+        for index, price in [(1, 100), (2, 200)]:
+            event_id = f"E{index}"
+            session_id = f"S{index}"
+            conn.execute(
+                "INSERT INTO events VALUES (?, 'MTA-001', 'SALE', ?, "
+                "'2026-12-05T10:00:00Z', '{}')",
+                (event_id, session_id),
+            )
+            conn.execute(
+                "INSERT INTO sales (session_id, device_id, product_id, price, "
+                "payment, dispense, sold_at, event_id) VALUES "
+                "(?, 'MTA-001', 'COLA', ?, 'SUCCESS', 'SUCCESS', "
+                "'2026-12-05T10:00:00Z', ?)",
+                (session_id, price, event_id),
+            )
+        conn.execute(
+            "INSERT INTO events VALUES ('F1', 'MTA-001', 'ERROR_SET', NULL, "
+            "'2026-12-05T10:00:00Z', '{}')"
+        )
+        conn.execute(
+            "INSERT INTO device_errors (device_id, error_code, occurred_at, "
+            "set_event_id) VALUES ('MTA-001', 'TEST', "
+            "'2026-12-05T10:00:00Z', 'F1')"
+        )
+    return legacy
+
+
+@pytest.mark.parametrize(("sql", "table"), [
+    ("UPDATE sales SET price = 300 - price;", "sales"),
+    ("DELETE FROM sales WHERE sale_id = 1;", "sales"),
+    ("UPDATE inventory SET quantity = 6;", "inventory"),
+    ("UPDATE events SET data = '{\"changed\":true}';", "events"),
+    ("UPDATE devices SET name = 'changed';", "devices"),
+    ("UPDATE products SET name = 'changed';", "products"),
+    ("UPDATE device_errors SET error_code = 'OTHER';", "device_errors"),
+    ("ALTER TABLE devices DROP COLUMN location;", "devices"),
+])
+def test_preservation_refuses_changes(historical, tmp_path, migration_root, sql, table):
+    root, directory = migration_root
+    (directory / "002_change.sql").write_text(sql, encoding="utf-8")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(MigrationError, match=f"Data preservation failed: {table}"):
+        apply_pending(historical, tmp_path / "before.db", root=root)
+    assert inspect(historical, root=root) == 1
+    with closing(sqlite3.connect(historical)) as conn:
+        assert conn.execute("SELECT price FROM sales ORDER BY sale_id").fetchall() == [
+            (100,), (200,)
+        ]
+        assert conn.execute("SELECT quantity FROM inventory").fetchone() == (7,)
+
+
+def test_preservation_allows_new_columns(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_extend.sql").write_text(
+        "ALTER TABLE sales ADD COLUMN received_at TEXT; "
+        "ALTER TABLE events ADD COLUMN api_version INTEGER DEFAULT 1;",
+        encoding="utf-8",
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    assert apply_pending(historical, tmp_path / "before.db", root=root) == [2]
+    assert inspect(historical, root=root) == 2
+    with closing(sqlite3.connect(historical)) as conn:
+        assert conn.execute(
+            "SELECT price, received_at FROM sales ORDER BY sale_id"
+        ).fetchall() == [(100, None), (200, None)]

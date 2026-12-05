@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from mta_project.maintenance.integrity import capture, differences
+
 BASELINE_VERSION = 1
 SERVER_VERSION = "v1.6-DIAG"
 ROOT = Path(__file__).resolve().parents[3]
@@ -198,9 +200,16 @@ def _backup(source: Path, destination: Path, scripts: list[bytes],
             _integrity(dst)
             if _version(dst, scripts, migrations) != version:
                 raise MigrationError("Backup schema version mismatch")
+            _verify_preservation(dst, capture(src))
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
+
+
+def _verify_preservation(conn: sqlite3.Connection, before):
+    changed = differences(conn, before)
+    if changed:
+        raise MigrationError("Data preservation failed: " + "; ".join(changed))
 
 
 def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
@@ -215,6 +224,7 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
             return False
         # The reserved write lock prevents another writer changing the source
         # between validation, backup and registration. Backup uses a reader.
+        before = capture(conn)
         _backup(path, backup, scripts)
         conn.execute(LEDGER_SQL)
         conn.execute(
@@ -233,6 +243,7 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
             ),
         )
         _integrity(conn)
+        _verify_preservation(conn, before)
         _version(conn, scripts)
     return True
 
@@ -278,8 +289,10 @@ def apply_pending(path: Path, backup: Path, *, root: Path = ROOT) -> list[int]:
 def _apply_one(conn: sqlite3.Connection, migration: Migration,
                scripts: list[bytes], migrations: list[Migration]):
     started = time.monotonic()
+    before = capture(conn)
     _execute_script(conn, migration.sql)
     _integrity(conn)
+    _verify_preservation(conn, before)
     conn.execute(
         "INSERT INTO schema_migrations VALUES (?, ?, ?, ?, ?, ?)",
         (migration.version, migration.name, migration.checksum,
