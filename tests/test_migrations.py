@@ -398,3 +398,79 @@ def test_rebuild_transaction_restores_foreign_keys(fail):
                 assert conn.execute("PRAGMA foreign_keys").fetchone() == (0,)
         assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
         assert not conn.in_transaction
+
+
+REBUILD_SALES = """-- mta: rebuild
+CREATE TABLE sales_new (
+    sale_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    device_id TEXT NOT NULL REFERENCES devices(device_id),
+    product_id TEXT NOT NULL REFERENCES products(product_id),
+    price INTEGER NOT NULL CHECK (price > 0),
+    payment TEXT NOT NULL,
+    dispense TEXT NOT NULL,
+    sold_at TEXT NOT NULL,
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(event_id),
+    UNIQUE (device_id, session_id)
+);
+INSERT INTO sales_new SELECT * FROM sales;
+DROP TABLE sales;
+ALTER TABLE sales_new RENAME TO sales;
+CREATE INDEX sales_device_time ON sales (device_id, sold_at DESC);
+"""
+
+
+def _insert_sale(conn, device, event, session, sale_id=None):
+    conn.execute(
+        "INSERT INTO events VALUES (?, ?, 'SALE', ?, "
+        "'2026-12-05T10:00:00Z', '{}')",
+        (event, device, session),
+    )
+    return conn.execute(
+        "INSERT INTO sales VALUES (?, ?, ?, 'COLA', 100, 'SUCCESS', "
+        "'SUCCESS', '2026-12-05T10:00:00Z', ?)",
+        (sale_id, session, device, event),
+    ).lastrowid
+
+
+@pytest.mark.parametrize("preserve_sequence", [True, False])
+def test_rebuild_sales_high_water_mark(
+    historical, tmp_path, migration_root, preserve_sequence
+):
+    root, directory = migration_root
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        assert _insert_sale(conn, "MTA-001", "OLD", "OLD", 130) == 130
+        conn.execute("DELETE FROM sales WHERE sale_id = 130")
+        before = conn.execute("SELECT * FROM sales ORDER BY sale_id").fetchall()
+    sql = REBUILD_SALES
+    if preserve_sequence:
+        sql = sql.replace(
+            "DROP TABLE sales;",
+            "UPDATE sqlite_sequence SET seq = MAX(seq, "
+            "(SELECT seq FROM sqlite_sequence WHERE name = 'sales')) "
+            "WHERE name = 'sales_new';\nDROP TABLE sales;",
+        )
+    (directory / "002_sales.sql").write_text(sql, encoding="utf-8")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    if preserve_sequence:
+        assert apply_pending(historical, tmp_path / "backup.db", root=root) == [2]
+        assert inspect(historical, root=root) == 2
+    else:
+        with pytest.raises(MigrationError, match="AUTOINCREMENT sequence reduced: sales"):
+            apply_pending(historical, tmp_path / "backup.db", root=root)
+        assert inspect(historical, root=root) == 1
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("SELECT * FROM sales ORDER BY sale_id").fetchall() == before
+        assert conn.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
+        ).fetchone() == (130,)
+        if preserve_sequence:
+            conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-002')")
+            assert _insert_sale(conn, "MTA-002", "NEXT", "S1") == 131
+            with pytest.raises(sqlite3.IntegrityError):
+                _insert_sale(conn, "MTA-002", "DUP", "S1")
+        else:
+            assert _insert_sale(conn, "MTA-001", "NEXT", "NEXT") == 131
