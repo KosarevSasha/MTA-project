@@ -1,6 +1,6 @@
 """Existing API v1 routes; request and response contracts unchanged."""
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from mta_project.auth import require_device_key, require_operator
 from mta_project.models import DeviceEvent, Heartbeat
@@ -8,7 +8,12 @@ from mta_project.services.events import process_event
 from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.monitor import read_device, read_monitor
 
-router = APIRouter()
+def require_operational_schema(request: Request):
+    if not getattr(request.app.state, "operational_ready", False):
+        raise HTTPException(503, "Operational database schema unavailable")
+
+
+router = APIRouter(dependencies=[Depends(require_operational_schema)])
 operator_required = Depends(require_operator)
 
 

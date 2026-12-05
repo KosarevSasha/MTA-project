@@ -4,6 +4,7 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -81,12 +82,14 @@ def test_def004_connection_closes_on_setup_failure(failing_pragma, monkeypatch):
             raise sqlite3.OperationalError("simulated PRAGMA failure")
 
     connection.execute.side_effect = execute
-    monkeypatch.setenv("MTA_DB_PATH", ":memory:")
+    monkeypatch.setenv("MTA_DB_PATH", "regression.db")
     with patch.object(operational.sqlite3, "connect", return_value=connection) as connect:
         with (
             pytest.raises(sqlite3.OperationalError, match="simulated PRAGMA failure"),
             operational.get_db_connection(),
         ):
             pytest.fail("A failed connection must not be yielded")
-        connect.assert_called_once_with(":memory:", timeout=5)
+        connect.assert_called_once_with(
+            Path("regression.db").resolve().as_uri() + "?mode=rw", timeout=5, uri=True
+        )
     connection.close.assert_called_once_with()
