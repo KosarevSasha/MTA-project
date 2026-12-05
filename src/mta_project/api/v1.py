@@ -8,6 +8,7 @@ from mta_project.services.events import process_event
 from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.monitor import read_device, read_monitor
 
+
 def require_operational_schema(request: Request):
     if not getattr(request.app.state, "operational_ready", False):
         raise HTTPException(503, "Operational database schema unavailable")
