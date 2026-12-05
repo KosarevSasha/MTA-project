@@ -34,3 +34,17 @@ and seconds; nonzero submicrosecond digits are refused. Numeric timestamps are
 refused. These stricter input rules require firmware compatibility review. Old
 stored float values may already have lost precision before E4; this cannot be
 recovered. Historical timestamps outside supported format are uncomparable.
+
+## E4.5 follow-up audit
+
+The transaction path retains INSERT ON CONFLICT as the serialization point;
+comparison precedes all repeat commercial effects. Historical JSON comparison
+now also checks decimal round-trip precision, refusing ambiguous stored numbers.
+Added tests for changed sale price, concurrent conflicting LOAD, cross-device
+Event ID reuse and uncomparable historical data. Existing v1 model ignores
+unknown top-level keys; canonical comparison covers defined contract fields and
+all data keys, not arbitrary ignored envelope extensions. Review this behavior
+against the original API specifications before release. SHA-256 helper is
+available for E5; no fingerprint persistence or cross-version equivalence is
+implemented yet. Legacy rounding already persisted cannot be reversed. E4.5
+requires repeat regression and static checks; no PROD authorization.

@@ -75,3 +75,15 @@ def test_compare_stored(change, expected):
         "data": '{"quantity":1}', **change,
     }
     assert compare_v1(payload({"quantity": 1}), stored) == expected
+
+
+@pytest.mark.parametrize("data", [
+    '{"quantity":1,"extra":0.10000000000000001}',
+    '{"quantity":1,"extra":1e-999}',
+])
+def test_lossy_historical_float_is_uncomparable(data):
+    stored = {
+        "event_id": "E1", "device_id": "MTA-001", "event_type": "LOAD",
+        "session_id": None, "created_at": "2026-12-05T09:00:00Z", "data": data,
+    }
+    assert compare_v1(payload({"quantity": 1, "extra": 0.1}), stored) == Comparison.UNCOMPARABLE

@@ -5,7 +5,7 @@ import json
 import math
 import re
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
 from mta_project.time_utils import to_db_time
@@ -32,7 +32,11 @@ def _reject_constant(value):
 
 def _checked_float(token: str) -> float:
     value = float(token)
-    if not math.isfinite(value) or Decimal(token) != Decimal(str(value)):
+    try:
+        exact = math.isfinite(value) and Decimal(token) == Decimal(str(value))
+    except InvalidOperation as error:
+        raise ValueError("JSON number exceeds supported precision") from error
+    if not exact:
         raise ValueError("JSON number exceeds supported precision")
     return value
 
@@ -98,7 +102,8 @@ def compare_v1(incoming: str, stored) -> Comparison:
         original = canonical_v1(
             stored["event_id"], stored["device_id"], stored["event_type"],
             stored["session_id"], datetime.fromisoformat(stored["created_at"]),
-            parse_json(stored["data"]),
+            json.loads(stored["data"], object_pairs_hook=_unique_object,
+                       parse_constant=_reject_constant, parse_float=_checked_float),
         )
     except (ValueError, TypeError, OverflowError, RecursionError):
         return Comparison.UNCOMPARABLE
