@@ -51,13 +51,19 @@ def _checksum(scripts: list[bytes]) -> str:
 
 
 def _schema(conn: sqlite3.Connection):
-    return conn.execute(
+    rows = conn.execute(
         """
         SELECT type, name, tbl_name, sql FROM sqlite_schema
-        WHERE name NOT LIKE 'sqlite_%'
+        WHERE name NOT GLOB 'sqlite_*'
         ORDER BY type, name
         """
     ).fetchall()
+    # SQLite preserves SQL line endings in sqlite_schema. Normalize only
+    # CRLF, not SQL tokens, constraints, or other whitespace.
+    return [
+        (kind, name, table, sql.replace("\r\n", "\n") if sql else sql)
+        for kind, name, table, sql in rows
+    ]
 
 
 def _expected(scripts: list[bytes], *, registered: bool):

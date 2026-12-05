@@ -86,3 +86,21 @@ def test_invalid_foreign_key_refused(legacy, tmp_path):
     with pytest.raises(MigrationError, match="Foreign key"):
         apply_baseline(legacy, tmp_path / "backup.db")
     assert not (tmp_path / "backup.db").exists()
+
+
+@pytest.mark.parametrize("line_ending", ["\n", "\r\n"])
+def test_baseline_accepts_cross_platform_line_endings(tmp_path, line_ending):
+    scripts_root = tmp_path / "scripts"
+    scripts_root.mkdir()
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as conn:
+        for name in BASELINE_FILES:
+            sql = (ROOT / name).read_text(encoding="utf-8")
+            (scripts_root / name).write_bytes(
+                sql.replace("\n", line_ending).encode("utf-8")
+            )
+            other = "\r\n" if line_ending == "\n" else "\n"
+            conn.executescript(sql.replace("\n", other))
+    assert inspect(path, root=scripts_root) == 0
+    assert apply_baseline(path, tmp_path / "backup.db", root=scripts_root)
+    assert inspect(path, root=scripts_root) == 1
