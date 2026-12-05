@@ -19,3 +19,13 @@ Do not run migrations against production until deployment permissions and Linux
 behavior are verified. Read-only inspection is not locked. The CLI preliminary
 inspection may race, but the selected apply revalidates under the exclusive lock
 and refuses an incompatible state.
+
+## Post-commit cleanup failure (F02)
+
+If a migration transaction commits but restoring the connection's foreign-key
+mode fails, stop the sequence, close the connection and report overall FAILED
+with the committed step marked COMMIT. Do not assume rollback. Inspect the
+actual schema version before retrying with a new backup path. F01 validates
+sequence metadata and current maximum IDs for sales and device_errors on
+inspection and before apply; future AUTOINCREMENT tables must extend that
+mapping. Deleted historical maxima cannot be recovered from current rows alone.

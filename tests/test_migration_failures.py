@@ -351,21 +351,25 @@ def test_lock_released_after_exception(lab):
         pass
 
 
-def test_lock_released_after_process_termination(lab):
+def test_lock_released_after_process_termination(lab, tmp_path):
     path, _, _ = lab
+    ready = tmp_path / "lock-ready"
     code = (
         "import sys,time; from pathlib import Path; "
         "from mta_project.maintenance.locking import maintenance_lock; "
         "lock=maintenance_lock(Path(sys.argv[1])); lock.__enter__(); "
-        "print('locked', flush=True); time.sleep(60)"
+        "Path(sys.argv[2]).touch(); time.sleep(60)"
     )
     with subprocess.Popen(
-        [sys.executable, "-c", code, str(path)],
+        [sys.executable, "-c", code, str(path), str(ready)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as proc:
         try:
-            assert proc.stdout is not None
-            assert proc.stdout.readline().strip() == b"locked"
+            deadline = time.monotonic() + 10
+            while not ready.exists():
+                if proc.poll() is not None or time.monotonic() >= deadline:
+                    pytest.fail("Child process did not acquire maintenance lock")
+                time.sleep(0.05)
             with pytest.raises(MaintenanceBusyError), maintenance_lock(path):
                 pytest.fail("Second owner acquired lock")
         finally:
@@ -373,3 +377,29 @@ def test_lock_released_after_process_termination(lab):
             proc.wait(timeout=5)
     with maintenance_lock(path):
         pass
+
+
+def test_post_commit_cleanup_failure_preserves_commit(lab, tmp_path, monkeypatch):
+    path, root, directory = lab
+    (directory / "003_later.sql").write_text(
+        "ALTER TABLE inventory ADD COLUMN later TEXT;", encoding="utf-8"
+    )
+    backup = tmp_path / "post-commit.db"
+    report = migrations.MigrationReport("test", str(path), str(backup))
+    original = migrations._restore_foreign_keys
+
+    def fail_after_commit(conn):
+        # Reference databases have no main filename. Fail only on the real DB.
+        if conn.execute("PRAGMA database_list").fetchone()[2]:
+            raise migrations.MigrationError("simulated FK restore failure")
+        original(conn)
+
+    monkeypatch.setattr(migrations, "_restore_foreign_keys", fail_after_commit)
+    with pytest.raises(migrations.MigrationError, match="simulated FK restore failure"):
+        migrations.apply_pending(path, backup, root=root, report=report)
+    assert report.outcome == "FAILED"
+    assert report.steps[0]["outcome"] == "COMMIT"
+    assert len(report.steps) == 1
+    assert report.backup_verified
+    assert migrations.inspect(path, root=root) == 2
+    assert migrations.inspect(backup, root=root) == 1

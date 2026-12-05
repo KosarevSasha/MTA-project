@@ -158,3 +158,28 @@ def test_storage_detects_replacement_without_api_guard(tmp_path, monkeypatch):
                 require_operational_schema(Request({"type": "http", "app": app}))
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("problem", ["low", "text", "missing", "orphan", "duplicate"])
+def test_invalid_sequence_blocks_startup(tmp_path, monkeypatch, problem):
+    path = tmp_path / "operational.db"
+    _legacy(path)
+    apply_baseline(path, tmp_path / "baseline.db")
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-001')")
+        conn.execute("INSERT INTO events VALUES ('E1', 'MTA-001', 'ERROR_SET', NULL, '2026-01-01', '{}')")
+        conn.execute(
+            "INSERT INTO device_errors (error_id, device_id, error_code, occurred_at, set_event_id) "
+            "VALUES (10, 'MTA-001', 'FAULT', '2026-01-01', 'E1')"
+        )
+        sql = {
+            "low": "UPDATE sqlite_sequence SET seq=1",
+            "text": "UPDATE sqlite_sequence SET seq='bad'",
+            "missing": "DELETE FROM sqlite_sequence",
+            "orphan": "INSERT INTO sqlite_sequence VALUES ('unknown', 1)",
+            "duplicate": "INSERT INTO sqlite_sequence VALUES ('device_errors', 10)",
+        }
+        conn.execute(sql[problem])
+    before = path.read_bytes()
+    _check_startup(path, monkeypatch, ready=False)
+    assert path.read_bytes() == before

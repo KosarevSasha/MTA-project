@@ -183,7 +183,8 @@ def _execute_script(conn: sqlite3.Connection, sql: str):
 
 
 @contextmanager
-def _migration_transaction(conn: sqlite3.Connection, *, rebuild: bool):
+def _migration_transaction(conn: sqlite3.Connection, *, rebuild: bool,
+                           on_commit=None):
     if conn.in_transaction:
         raise MigrationError("Migration requires a fresh transaction")
     conn.execute("PRAGMA foreign_keys = OFF" if rebuild else "PRAGMA foreign_keys = ON")
@@ -193,10 +194,16 @@ def _migration_transaction(conn: sqlite3.Connection, *, rebuild: bool):
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             yield
+        if on_commit is not None:
+            on_commit()
     finally:
-        conn.execute("PRAGMA foreign_keys = ON")
-        if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
-            raise MigrationError("Unable to restore foreign key enforcement")
+        _restore_foreign_keys(conn)
+
+
+def _restore_foreign_keys(conn: sqlite3.Connection):
+    conn.execute("PRAGMA foreign_keys = ON")
+    if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+        raise MigrationError("Unable to restore foreign key enforcement")
 
 
 def _version(conn: sqlite3.Connection, scripts: list[bytes],
@@ -241,6 +248,7 @@ def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
         conn.execute("BEGIN")
         version = _version(conn, scripts, discover(root))
         _integrity(conn)
+        _validate_sequences(conn)
         return version
 
 
@@ -287,6 +295,18 @@ def _sequences(conn: sqlite3.Connection) -> dict[str, int]:
             raise MigrationError("Invalid AUTOINCREMENT sequence metadata")
         result[name] = seq
     return result
+
+
+def _validate_sequences(conn: sqlite3.Connection):
+    sequences = _sequences(conn)
+    # The current operational contract defines these two AUTOINCREMENT keys.
+    # Extend this mapping together with any future AUTOINCREMENT schema change.
+    for table, key in (("sales", "sale_id"), ("device_errors", "error_id")):
+        maximum = conn.execute(f"SELECT MAX({key}) FROM main.{table}").fetchone()[0]
+        if maximum is not None and maximum > sequences.get(table, 0):
+            raise MigrationError(f"Invalid AUTOINCREMENT high-water mark: {table}")
+    if set(sequences) - {"sales", "device_errors"}:
+        raise MigrationError("Unexpected AUTOINCREMENT sequence metadata")
 
 
 def _verify_sequences(conn: sqlite3.Connection, before: dict[str, int]):
@@ -360,6 +380,7 @@ def _apply_baseline(path: Path, backup: Path, *, root: Path,
         conn.execute("BEGIN IMMEDIATE")
         version = _version(conn, scripts)
         _integrity(conn)
+        _validate_sequences(conn)
         if version == BASELINE_VERSION:
             return False
         # The reserved write lock prevents another writer changing the source
@@ -420,10 +441,17 @@ def _apply_pending(path: Path, backup: Path, *, root: Path,
             conn.execute("BEGIN")
             version = _version(conn, scripts, migrations)
             _integrity(conn)
+            _validate_sequences(conn)
         if version == 0:
             raise MigrationError("Register BASELINE before applying migrations")
         for migration in migrations[version - BASELINE_VERSION:]:
-            with _migration_transaction(conn, rebuild=migration.rebuild):
+            step = None
+
+            def mark_committed():
+                if step is not None:
+                    step["outcome"] = "COMMIT"
+
+            with _migration_transaction(conn, rebuild=migration.rebuild, on_commit=mark_committed):
                 if _version(conn, scripts, migrations) != migration.version - 1:
                     raise MigrationError("Schema changed during migration sequence")
                 _integrity(conn)
@@ -434,8 +462,6 @@ def _apply_pending(path: Path, backup: Path, *, root: Path,
                         report.backup_verified = True
                 _apply_one(conn, migration, scripts, migrations)
                 _finish_report_step(step, conn)
-            if step is not None:
-                step["outcome"] = "COMMIT"
             applied.append(migration.version)
     return applied
 
