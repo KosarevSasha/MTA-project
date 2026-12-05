@@ -20,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
+from mta_project.config import get_listen_host, get_listen_port, load_env_file
+
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
@@ -732,24 +734,6 @@ def monitor_page(request: Request):
     )
 
 
-def load_env_file(path):
-    """Load KEY=VALUE lines into os.environ; variables already set win."""
-    try:
-        lines = open(path, encoding="utf-8").read().splitlines()
-    except FileNotFoundError:
-        return False
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        os.environ.setdefault(key.strip(), value)
-    return True
-
-
 def main():
     """Entry point for `uv run server`; host/port from UVICORN_HOST/UVICORN_PORT."""
     import argparse
@@ -764,7 +748,7 @@ def main():
 
     uvicorn.run(
         app,
-        host=os.getenv("UVICORN_HOST", "127.0.0.1"),
-        port=int(os.getenv("UVICORN_PORT", "8001")),
+        host=get_listen_host(),
+        port=get_listen_port(),
     )
 
