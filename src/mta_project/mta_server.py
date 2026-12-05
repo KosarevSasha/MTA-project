@@ -1,142 +1,21 @@
-"""MTA server v1.5 (stage 2): device and operator authentication (SQLite3)."""
+"""MTA server v1.5 (stage 2): application assembly and entry point."""
 
-import hmac
 import logging
-import os
-import time
-from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
-from mta_project.auth import (
-    COOKIE_NAME,
-    LOGIN_ATTEMPTS,
-    SESSION_LIFETIME,
-    _has_session,
-    _operator_config,
-    _same_origin,
-    _sign_session,
-    _verify_password,
-    require_device_key,
-    require_operator,
-)
+from mta_project.api.v1 import router as v1_router
+from mta_project.api.web import router as web_router
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
-from mta_project.models import DeviceEvent, Heartbeat
-from mta_project.services.events import process_event
-from mta_project.services.heartbeat import process_heartbeat
-from mta_project.services.monitor import read_device, read_monitor
-from mta_project.storage.operational import get_db_connection as get_db_connection, get_db_path as get_db_path
-from mta_project.time_utils import from_db_time as from_db_time, to_db_time as to_db_time
-from mta_project.validation import (
-    bad_request as bad_request,
-    require_positive_int as require_positive_int,
-    require_text as require_text,
-    validate_event as validate_event,
-)
-
-BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
+from mta_project.web_templates import STATIC_DIR
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.include_router(web_router)
+app.include_router(v1_router)
 
 logger = logging.getLogger(__name__)
-templates = Jinja2Templates(directory=STATIC_DIR / "templates")
-
-
-@app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    if _has_session(request):
-        return RedirectResponse("/monitor", status_code=303)
-    return templates.TemplateResponse(request=request, name="login.html", context={
-        "error_placeholder": "",
-    })
-
-
-@app.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...)):
-    if not _same_origin(request):
-        raise HTTPException(403, "Origin check failed")
-    digest, signing_key = _operator_config()
-    client = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    attempts = LOGIN_ATTEMPTS[client]
-    while attempts and now - attempts[0] > 300:
-        attempts.popleft()
-    if len(attempts) >= 5:
-        raise HTTPException(429, "Too many login attempts. Try again later")
-    valid = hmac.compare_digest(username, "admin") and _verify_password(
-        password, digest
-    )
-    if not valid:
-        attempts.append(now)
-        return templates.TemplateResponse(
-            request=request, 
-            name="login.html", 
-            status_code=401, 
-            headers={"Cache-Control": "no-store"}, 
-            context={
-                "error_placeholder": '<div class="err">Неверный логин или пароль</div>',
-            }
-        )
-    attempts.clear()
-    response = RedirectResponse("/monitor", status_code=303)
-    response.set_cookie(
-        COOKIE_NAME,
-        _sign_session(signing_key),
-        max_age=SESSION_LIFETIME,
-        httponly=True,
-        samesite="strict",
-        secure=os.getenv("MTA_HTTPS", "0") == "1",
-        path="/",
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@app.post("/logout")
-def logout(request: Request):
-    if not _same_origin(request):
-        raise HTTPException(403, "Origin check failed")
-    response = RedirectResponse("/login", status_code=303)
-    response.delete_cookie(COOKIE_NAME, path="/")
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@app.post("/api/v1/device/heartbeat")
-def heartbeat(data: Heartbeat, x_mta_key: str | None = Header(default=None)):
-    require_device_key(data.device_id, x_mta_key)
-    return process_heartbeat(data)
-
-
-@app.get("/api/v1/devices/{device_id}")
-def get_device(device_id: str, _operator=Depends(require_operator)):
-    return read_device(device_id)
-
-
-@app.post("/api/v1/device/events")
-def receive_event(event: DeviceEvent, x_mta_key: str | None = Header(default=None)):
-    require_device_key(event.device_id, x_mta_key)
-    return process_event(event)
-
-
-# --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---
-@app.get("/api/v1/monitor/{device_id}")
-def monitor_device(device_id: str, _operator=Depends(require_operator)):
-    return read_monitor(device_id)
-
-
-@app.get("/monitor", response_class=HTMLResponse)
-def monitor_page(request: Request):
-    if not _has_session(request):
-        return RedirectResponse("/login", status_code=303)
-    return templates.TemplateResponse(
-        request=request, name="monitor.html", headers={"Cache-Control": "no-store"}
-    )
 
 
 def main():

@@ -1,0 +1,34 @@
+"""Existing API v1 routes; request and response contracts unchanged."""
+
+from fastapi import APIRouter, Depends, Header
+
+from mta_project.auth import require_device_key, require_operator
+from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.services.events import process_event
+from mta_project.services.heartbeat import process_heartbeat
+from mta_project.services.monitor import read_device, read_monitor
+
+router = APIRouter()
+
+
+@router.post("/api/v1/device/heartbeat")
+def heartbeat(data: Heartbeat, x_mta_key: str | None = Header(default=None)):
+    require_device_key(data.device_id, x_mta_key)
+    return process_heartbeat(data)
+
+
+@router.get("/api/v1/devices/{device_id}")
+def get_device(device_id: str, _operator=Depends(require_operator)):
+    return read_device(device_id)
+
+
+@router.post("/api/v1/device/events")
+def receive_event(event: DeviceEvent, x_mta_key: str | None = Header(default=None)):
+    require_device_key(event.device_id, x_mta_key)
+    return process_event(event)
+
+
+# --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---
+@router.get("/api/v1/monitor/{device_id}")
+def monitor_device(device_id: str, _operator=Depends(require_operator)):
+    return read_monitor(device_id)
