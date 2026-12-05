@@ -7,11 +7,17 @@ from mta_project.models import DeviceEvent, Heartbeat
 from mta_project.services.events import process_event
 from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.monitor import read_device, read_monitor
+from mta_project.storage.operational import OperationalIdentityError, check_identity
 
 
 def require_operational_schema(request: Request):
     if not getattr(request.app.state, "operational_ready", False):
         raise HTTPException(503, "Operational database schema unavailable")
+    try:
+        check_identity()
+    except OperationalIdentityError as error:
+        request.app.state.operational_ready = False
+        raise HTTPException(503, "Operational database unavailable") from error
 
 
 router = APIRouter(dependencies=[Depends(require_operational_schema)])
