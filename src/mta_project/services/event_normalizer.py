@@ -42,7 +42,7 @@ def canonical_v1(event_id: str, device_id: str, event_type: str,
     if created_at.tzinfo is None or created_at.utcoffset() is None:
         raise ValueError("Event time must include timezone")
     if not isinstance(data, dict):
-        raise ValueError("Event data must be an object")
+        raise TypeError("Event data must be an object")
     return canonical_json({
         "api_version": 1,
         "event_id": event_id,
