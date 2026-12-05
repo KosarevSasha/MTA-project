@@ -445,17 +445,19 @@ def _apply_pending(path: Path, backup: Path, *, root: Path,
         if version == 0:
             raise MigrationError("Register BASELINE before applying migrations")
         for migration in migrations[version - BASELINE_VERSION:]:
-            step = None
+            committed_step: list[dict] = []
 
-            def mark_committed():
-                if step is not None:
-                    step["outcome"] = "COMMIT"
+            def mark_committed(steps=committed_step):
+                if steps:
+                    steps[0]["outcome"] = "COMMIT"
 
             with _migration_transaction(conn, rebuild=migration.rebuild, on_commit=mark_committed):
                 if _version(conn, scripts, migrations) != migration.version - 1:
                     raise MigrationError("Schema changed during migration sequence")
                 _integrity(conn)
                 step = _begin_report_step(report, conn, migration.version - 1, migration.version)
+                if step is not None:
+                    committed_step.append(step)
                 if not applied:
                     _backup(path, backup, scripts, migrations, version)
                     if report is not None:
