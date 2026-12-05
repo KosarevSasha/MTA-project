@@ -167,7 +167,9 @@ def _version(conn: sqlite3.Connection, scripts: list[bytes],
             reference.executescript(script.decode("utf-8"))
         reference.execute(LEDGER_SQL)
         for migration in available[:len(rows) - 1]:
-            _execute_script(reference, migration.sql)
+            with reference:
+                reference.execute("BEGIN")
+                _execute_script(reference, migration.sql)
         if _schema(conn) != _schema(reference):
             raise MigrationError("Unrecognized operational schema; manual review required")
     return len(rows)
