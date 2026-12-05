@@ -101,8 +101,8 @@ def test_concurrent_conflicting_load(mta, db):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda item: send(mta, item), requests))
     assert sorted(status for status, _ in results) == [200, 503]
-    winner = next(item for item, result in zip(requests, results, strict=True) if result[0] == 200)
-    assert stock(db, mta.device_id, "COLA") == winner["data"]["quantity"]
+    winner_quantity = next(qty for qty, result in zip((3, 5), results, strict=True) if result[0] == 200)
+    assert stock(db, mta.device_id, "COLA") == winner_quantity
     assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (body["event_id"],)).fetchone()[0] == 1
 
 
