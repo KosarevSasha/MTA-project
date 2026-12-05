@@ -1,0 +1,263 @@
+"""Failure injection and real HTTP recovery tests on disposable databases."""
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from contextlib import closing, contextmanager
+
+import pytest
+from conftest import _free_port
+
+from mta_project.maintenance import migrations
+from mta_project.maintenance.integrity import capture
+
+
+@pytest.fixture
+def lab(tmp_path):
+    root = tmp_path / "scripts"
+    directory = root / "migrations" / "operational"
+    directory.mkdir(parents=True)
+    path = tmp_path / "lab.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for name in migrations.BASELINE_FILES:
+            sql = (migrations.ROOT / name).read_bytes()
+            (root / name).write_bytes(sql)
+            conn.executescript(sql.decode("utf-8"))
+        conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-001')")
+        conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
+        conn.execute("INSERT INTO inventory VALUES ('MTA-001', 'COLA', 7)")
+    migrations.apply_baseline(path, tmp_path / "baseline.db", root=root)
+    (directory / "002_extend.sql").write_text(
+        "ALTER TABLE inventory ADD COLUMN updated_at TEXT;", encoding="utf-8"
+    )
+    return path, root, directory
+
+
+def _snapshot(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return capture(conn)
+
+
+def _assert_unchanged(path, root, before):
+    assert migrations.inspect(path, root=root) == 1
+    assert _snapshot(path) == before
+
+
+def test_backup_failure(lab, tmp_path, monkeypatch):
+    path, root, _ = lab
+    before = _snapshot(path)
+
+    def fail(*args, **kwargs):
+        raise OSError("simulated backup failure")
+
+    monkeypatch.setattr(migrations, "_backup", fail)
+    with pytest.raises(OSError, match="backup failure"):
+        migrations.apply_pending(path, tmp_path / "backup.db", root=root)
+    _assert_unchanged(path, root, before)
+
+
+def test_ledger_write_failure(lab, tmp_path, monkeypatch):
+    path, root, _ = lab
+    before = _snapshot(path)
+    original = migrations._execute_script
+
+    def execute(conn, sql):
+        original(conn, sql)
+
+        def authorizer(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_INSERT and arg1 == "schema_migrations":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_execute_script", execute)
+    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+        migrations.apply_pending(path, tmp_path / "backup.db", root=root)
+    _assert_unchanged(path, root, before)
+
+
+def test_commit_failure(lab, tmp_path, monkeypatch):
+    path, root, _ = lab
+    before = _snapshot(path)
+    original = migrations._apply_one
+
+    def apply(conn, *args):
+        original(conn, *args)
+
+        def authorizer(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_apply_one", apply)
+    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+        migrations.apply_pending(path, tmp_path / "backup.db", root=root)
+    _assert_unchanged(path, root, before)
+
+
+def test_locked_database(lab, tmp_path, monkeypatch):
+    path, root, _ = lab
+    before = _snapshot(path)
+    original = migrations._connect
+
+    @contextmanager
+    def connect(path, *, writable=False):
+        with original(path, writable=writable) as conn:
+            conn.execute("PRAGMA busy_timeout = 50")
+            yield conn
+
+    monkeypatch.setattr(migrations, "_connect", connect)
+    with closing(sqlite3.connect(path)) as blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            migrations.apply_pending(path, tmp_path / "backup.db", root=root)
+        blocker.rollback()
+    assert not (tmp_path / "backup.db").exists()
+    _assert_unchanged(path, root, before)
+
+
+def test_interrupted_migration(lab, tmp_path, monkeypatch):
+    path, root, _ = lab
+    before = _snapshot(path)
+    original = migrations._execute_script
+
+    def interrupt(conn, sql):
+        original(conn, sql)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(migrations, "_execute_script", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        migrations.apply_pending(path, tmp_path / "backup.db", root=root)
+    _assert_unchanged(path, root, before)
+
+
+def test_retry_after_failure(lab, tmp_path):
+    path, root, directory = lab
+    script = directory / "002_extend.sql"
+    valid = script.read_text(encoding="utf-8")
+    script.write_text(valid + "INSERT INTO missing VALUES (1);", encoding="utf-8")
+    with pytest.raises(sqlite3.OperationalError):
+        migrations.apply_pending(path, tmp_path / "failed.db", root=root)
+    assert migrations.inspect(path, root=root) == 1
+    script.write_text(valid, encoding="utf-8")
+    assert migrations.apply_pending(path, tmp_path / "retry.db", root=root) == [2]
+    assert migrations.inspect(path, root=root) == 2
+
+
+def test_restore_disposable_copy(lab, tmp_path):
+    path, root, _ = lab
+    before = _snapshot(path)
+    backup = tmp_path / "backup.db"
+    migrations.apply_pending(path, backup, root=root)
+    restored = tmp_path / "restored.db"
+    shutil.copyfile(backup, restored)
+    _assert_unchanged(restored, root, before)
+    assert migrations.inspect(path, root=root) == 2
+
+
+def test_wal_backup_includes_committed_rows(lab, tmp_path):
+    path, root, _ = lab
+    with closing(sqlite3.connect(path)) as writer:
+        assert writer.execute("PRAGMA journal_mode = WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint = 0")
+        writer.execute("UPDATE inventory SET quantity = 9")
+        writer.commit()
+        before = _snapshot(path)
+        backup = tmp_path / "wal-backup.db"
+        assert migrations.apply_pending(path, backup, root=root) == [2]
+        _assert_unchanged(backup, root, before)
+        with closing(sqlite3.connect(path)) as conn:
+            assert conn.execute("SELECT quantity FROM inventory").fetchone() == (9,)
+
+
+@contextmanager
+def _server(path, log_path):
+    port = _free_port()
+    url = f"http://127.0.0.1:{port}"
+    env = {
+        **os.environ,
+        "MTA_DB_PATH": str(path),
+        "MTA_DEVICE_KEYS": json.dumps({"MTA-001": "k" * 40}),
+    }
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "mta_project.mta_server:app",
+             "--host", "127.0.0.1", "--port", str(port)],
+            cwd=migrations.ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail(f"Test server failed to start: {log_path}")
+                try:
+                    with urllib.request.urlopen(url + "/login", timeout=1):
+                        break
+                except (urllib.error.URLError, ConnectionError):
+                    time.sleep(0.1)
+            yield url
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def _send_load(url):
+    body = {
+        "device_id": "MTA-001",
+        "event_id": "E3-5-LOAD",
+        "event_type": "LOAD",
+        "created_at": "2026-12-05T10:00:00Z",
+        "data": {"product_id": "COLA", "quantity": 2},
+    }
+    request = urllib.request.Request(
+        url + "/api/v1/device/events", data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "X-MTA-Key": "k" * 40},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, json.load(error)
+
+
+def test_http_refuses_incompatible_database(lab, tmp_path):
+    path, _, _ = lab
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE unexpected (x INTEGER)")
+    before = _snapshot(path)
+    with _server(path, tmp_path / "refused.log") as url:
+        status, body = _send_load(url)
+        assert status == 503
+        assert body == {"detail": "Operational database schema unavailable"}
+    assert _snapshot(path) == before
+
+
+def test_http_recovers_after_restart(lab, tmp_path):
+    path, _, _ = lab
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE unexpected (x INTEGER)")
+    with _server(path, tmp_path / "before.log") as url:
+        assert _send_load(url)[0] == 503
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("DROP TABLE unexpected")
+    with _server(path, tmp_path / "after.log") as url:
+        status, body = _send_load(url)
+        assert status == 200
+        assert body["status"] == "accepted"
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT quantity FROM inventory").fetchone() == (9,)
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
