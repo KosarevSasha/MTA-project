@@ -16,6 +16,7 @@ from conftest import ADMIN_PASSWORD, _free_port, _password_hash
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
+from mta_project.maintenance.locking import MaintenanceBusyError, maintenance_lock
 
 
 @pytest.fixture
@@ -312,3 +313,63 @@ def test_http_identity_replacement_latches_until_restart(lab, tmp_path):
     assert "Operational database identity changed" in (
         tmp_path / "identity-before.log"
     ).read_text(encoding="utf-8")
+
+
+def test_running_server_refuses_migration(lab, tmp_path):
+    path, root, _ = lab
+    before = _snapshot(path)
+    backup = tmp_path / "blocked.db"
+    with _server(path, tmp_path / "running.log") as url:
+        with pytest.raises(MaintenanceBusyError):
+            migrations.apply_pending(path, backup, root=root)
+        assert not backup.exists()
+        assert _send_load(url)[0] == 200
+    assert _snapshot(path) != before
+    assert migrations.apply_pending(path, backup, root=root) == [2]
+
+
+def test_maintenance_refuses_server_and_second_manager(lab, tmp_path):
+    path, root, _ = lab
+    before = _snapshot(path)
+    backup = tmp_path / "blocked.db"
+    with maintenance_lock(path):
+        with pytest.raises(MaintenanceBusyError):
+            migrations.apply_pending(path, backup, root=root)
+        with _server(path, tmp_path / "blocked-server.log") as url:
+            assert _send_load(url)[0] == 503
+        assert not backup.exists()
+        assert _snapshot(path) == before
+    with _server(path, tmp_path / "restarted-server.log") as url:
+        assert _send_load(url)[0] == 200
+
+
+def test_lock_released_after_exception(lab):
+    path, _, _ = lab
+    with pytest.raises(RuntimeError, match="simulated failure"), maintenance_lock(path):
+        raise RuntimeError("simulated failure")
+    with maintenance_lock(path):
+        pass
+
+
+def test_lock_released_after_process_termination(lab):
+    path, _, _ = lab
+    code = (
+        "import sys,time; from pathlib import Path; "
+        "from mta_project.maintenance.locking import maintenance_lock; "
+        "lock=maintenance_lock(Path(sys.argv[1])); lock.__enter__(); "
+        "print('locked', flush=True); time.sleep(60)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", code, str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as proc:
+        try:
+            assert proc.stdout is not None
+            assert proc.stdout.readline().strip() == b"locked"
+            with pytest.raises(MaintenanceBusyError), maintenance_lock(path):
+                pytest.fail("Second owner acquired lock")
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+    with maintenance_lock(path):
+        pass

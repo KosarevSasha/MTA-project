@@ -2,7 +2,7 @@
 
 import logging
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from mta_project.api.v1 import router as v1_router
 from mta_project.api.web import router as web_router
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
+from mta_project.maintenance.locking import maintenance_lock
 from mta_project.maintenance.migrations import MigrationError, inspect
 from mta_project.storage.operational import (
     OperationalIdentityError,
@@ -32,24 +33,26 @@ SUPPORTED_OPERATIONAL_VERSIONS = frozenset({0, 1})
 async def lifespan(application: FastAPI):
     application.state.operational_ready = False
     start_guard(None)
-    try:
-        identity = file_identity()
-        version = inspect(Path(get_db_path()))
-        if file_identity() != identity:
-            raise MigrationError("Operational file changed during startup")
-        if version not in SUPPORTED_OPERATIONAL_VERSIONS:
-            raise MigrationError("Unsupported operational schema version")
-    except (OSError, sqlite3.Error, RuntimeError):
-        logger.exception("Operational schema unavailable; operational API disabled")
-    else:
-        start_guard(identity)
-        application.state.operational_ready = True
-        logger.info("Operational schema ready: version %s", version)
-    try:
-        yield
-    finally:
-        application.state.operational_ready = False
-        stop_guard()
+    with ExitStack() as locks:
+        try:
+            locks.enter_context(maintenance_lock(Path(get_db_path())))
+            identity = file_identity()
+            version = inspect(Path(get_db_path()))
+            if file_identity() != identity:
+                raise MigrationError("Operational file changed during startup")
+            if version not in SUPPORTED_OPERATIONAL_VERSIONS:
+                raise MigrationError("Unsupported operational schema version")
+        except (OSError, sqlite3.Error, RuntimeError):
+            logger.exception("Operational schema unavailable; operational API disabled")
+        else:
+            start_guard(identity)
+            application.state.operational_ready = True
+            logger.info("Operational schema ready: version %s", version)
+        try:
+            yield
+        finally:
+            application.state.operational_ready = False
+            stop_guard()
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

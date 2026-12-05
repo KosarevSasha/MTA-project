@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mta_project.maintenance.integrity import capture, differences
+from mta_project.maintenance.locking import MaintenanceBusyError, maintenance_lock
 from mta_project.maintenance.reporting import MigrationReport, snapshot
 
 BASELINE_VERSION = 1
@@ -345,7 +346,7 @@ def _report_operation(report: MigrationReport | None):
 
 def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT,
                    report: MigrationReport | None = None) -> bool:
-    with _report_operation(report):
+    with _report_operation(report), maintenance_lock(path):
         return _apply_baseline(path, backup, root=root, report=report)
 
 
@@ -400,7 +401,7 @@ def plan(path: Path, *, root: Path = RESOURCE_ROOT) -> list[int]:
 
 def apply_pending(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT,
                   report: MigrationReport | None = None) -> list[int]:
-    with _report_operation(report):
+    with _report_operation(report), maintenance_lock(path):
         return _apply_pending(path, backup, root=root, report=report)
 
 
@@ -488,7 +489,7 @@ def main():
             print(f"Operational schema: {version}")
             if args.operation == "plan":
                 print(f"Pending versions: {plan(args.db)}")
-    except (MigrationError, OSError, sqlite3.Error, KeyboardInterrupt) as error:
+    except (MigrationError, MaintenanceBusyError, OSError, sqlite3.Error, KeyboardInterrupt) as error:
         if report is not None and report.outcome == "IN_PROGRESS":
             report.outcome = "FAILED"
             report.error = f"{type(error).__name__}: {error}"
