@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from mta_project.auth import require_device_key, require_operator
 from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.services.event_normalizer import validate_wire_json
 from mta_project.services.events import process_event
 from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.monitor import read_device, read_monitor
 from mta_project.storage.operational import OperationalIdentityError, check_identity
+from mta_project.validation import bad_request
 
 
 def require_operational_schema(request: Request):
@@ -35,9 +37,21 @@ def get_device(device_id: str, _operator=operator_required):
     return read_device(device_id)
 
 
+async def check_event_wire(request: Request):
+    return await request.body()
+
+
 @router.post("/api/v1/device/events")
-def receive_event(event: DeviceEvent, x_mta_key: str | None = Header(default=None)):
+def receive_event(
+    event: DeviceEvent,
+    x_mta_key: str | None = Header(default=None),
+    raw: bytes = Depends(check_event_wire),
+):
     require_device_key(event.device_id, x_mta_key)
+    try:
+        validate_wire_json(raw)
+    except (ValueError, TypeError, OverflowError, RecursionError) as error:
+        raise bad_request(event.event_id, "Invalid or ambiguous event JSON") from error
     return process_event(event)
 
 

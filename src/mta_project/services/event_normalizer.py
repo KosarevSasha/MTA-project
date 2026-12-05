@@ -2,7 +2,10 @@
 
 import hashlib
 import json
+import math
+import re
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 
 from mta_project.time_utils import to_db_time
@@ -25,6 +28,36 @@ def _unique_object(pairs):
 
 def _reject_constant(value):
     raise ValueError(f"Non-finite JSON number: {value}")
+
+
+def _checked_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value) or Decimal(token) != Decimal(str(value)):
+        raise ValueError("JSON number exceeds supported precision")
+    return value
+
+
+def validate_time_text(value):
+    # v1 timestamps are calendar strings, not numeric Unix timestamps.
+    if not isinstance(value, str):
+        raise TypeError("Event time must be an ISO timestamp string")
+    match = re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}"
+        r"(?:[.,](\d+))?(?:Z|z|[+-]\d{2}:\d{2})", value
+    )
+    if match is None:
+        raise ValueError("Event time must include timezone and seconds")
+    fraction = match.group(1) or ""
+    if fraction[6:].strip("0"):
+        raise ValueError("Event time exceeds microsecond precision")
+
+
+def validate_wire_json(raw: bytes):
+    document = json.loads(raw, object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant, parse_float=_checked_float)
+    if not isinstance(document, dict):
+        raise TypeError("Event must be an object")
+    validate_time_text(document.get("created_at"))
 
 
 def parse_json(raw: str | bytes):
@@ -61,6 +94,7 @@ def fingerprint(payload: str) -> str:
 def compare_v1(incoming: str, stored) -> Comparison:
     """Compare the parsed v1 contract against the immutable SQLite row."""
     try:
+        validate_time_text(stored["created_at"])
         original = canonical_v1(
             stored["event_id"], stored["device_id"], stored["event_type"],
             stored["session_id"], datetime.fromisoformat(stored["created_at"]),

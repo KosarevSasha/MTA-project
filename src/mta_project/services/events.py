@@ -8,6 +8,7 @@ from contextlib import closing
 from fastapi import HTTPException
 
 from mta_project.models import DeviceEvent
+from mta_project.services.event_normalizer import Comparison, canonical_v1, compare_v1
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
@@ -19,7 +20,11 @@ logger = logging.getLogger("mta_project.mta_server")
 def process_event(event: DeviceEvent):
     try:
         validate_event(event)
-    except ValueError as error:
+        incoming = canonical_v1(
+            event.event_id, event.device_id, event.event_type,
+            event.session_id, event.created_at, event.data,
+        )
+    except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise bad_request(event.event_id, str(error))
 
     try:
@@ -49,6 +54,15 @@ def process_event(event: DeviceEvent):
             )
 
             if not cur.fetchall():
+                stored = cur.execute(
+                    "SELECT event_id, device_id, event_type, session_id, created_at, data "
+                    "FROM events WHERE event_id = ?", (event.event_id,),
+                ).fetchone()
+                result = Comparison.UNCOMPARABLE if stored is None else compare_v1(incoming, stored)
+                if result != Comparison.IDENTICAL:
+                    logger.warning("Event comparison refused: %s (%s)", event.event_id, result)
+                    # E5 will persist conflicts before returning HTTP 409.
+                    raise HTTPException(503, "Event cannot be acknowledged")
                 return {
                     "status": "already_accepted",
                     "event_id": event.event_id,

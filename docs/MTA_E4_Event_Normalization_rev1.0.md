@@ -20,3 +20,17 @@ Cross-version comparison and P5.2 fields require the original API v2 spec.
 E4.4 must use the existing atomic insert/conflict transaction, return 503
 without ACK for conflicts/uncomparable until durable conflict logging E5.
 409 only after conflict persistence as required by DB4. No schema or PROD changes.
+
+## E4.4 integration
+
+The existing INSERT ON CONFLICT and subsequent comparison run inside the same
+SQLite transaction. Only identical repeats receive already_accepted; conflicts
+and uncomparable rows receive temporary generic HTTP 503 with no ACK until E5.
+No stored payload is disclosed. Raw JSON is checked before any DB write (FastAPI
+may already have parsed it); duplicate keys and nonfinite/overflow/rounding-prone
+floats are rejected. Fractional JSON numbers must round-trip via Python float's
+shortest decimal representation. v1 calendar strings must have explicit timezone
+and seconds; nonzero submicrosecond digits are refused. Numeric timestamps are
+refused. These stricter input rules require firmware compatibility review. Old
+stored float values may already have lost precision before E4; this cannot be
+recovered. Historical timestamps outside supported format are uncomparable.
