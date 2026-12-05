@@ -12,7 +12,7 @@ import urllib.request
 from contextlib import closing, contextmanager
 
 import pytest
-from conftest import _free_port
+from conftest import ADMIN_PASSWORD, _free_port, _password_hash
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
@@ -186,6 +186,8 @@ def _server(path, log_path):
     env = {
         **os.environ,
         "MTA_DB_PATH": str(path),
+        "MTA_ADMIN_PASSWORD_HASH": _password_hash(ADMIN_PASSWORD),
+        "MTA_SESSION_SECRET": "s" * 48,
         "MTA_DEVICE_KEYS": json.dumps({"MTA-001": "k" * 40}),
     }
     with log_path.open("w", encoding="utf-8") as log:
@@ -196,13 +198,18 @@ def _server(path, log_path):
         )
         try:
             deadline = time.monotonic() + 15
+            last_error = None
             while True:
                 if proc.poll() is not None or time.monotonic() > deadline:
-                    pytest.fail(f"Test server failed to start: {log_path}")
+                    pytest.fail(
+                        f"Test server failed readiness check: {log_path}; "
+                        f"exit={proc.poll()}, last_error={last_error}"
+                    )
                 try:
                     with urllib.request.urlopen(url + "/login", timeout=1):
                         break
-                except (urllib.error.URLError, ConnectionError):
+                except (urllib.error.URLError, ConnectionError) as error:
+                    last_error = error
                     time.sleep(0.1)
             yield url
         finally:
