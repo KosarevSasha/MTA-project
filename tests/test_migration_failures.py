@@ -221,10 +221,10 @@ def _server(path, log_path):
                 proc.wait()
 
 
-def _send_load(url):
+def _send_load(url, event_id="E3-5-LOAD"):
     body = {
         "device_id": "MTA-001",
-        "event_id": "E3-5-LOAD",
+        "event_id": event_id,
         "event_type": "LOAD",
         "created_at": "2026-12-05T10:00:00Z",
         "data": {"product_id": "COLA", "quantity": 2},
@@ -268,3 +268,47 @@ def test_http_recovers_after_restart(lab, tmp_path):
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("SELECT quantity FROM inventory").fetchone() == (9,)
         assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+
+
+def test_http_identity_replacement_latches_until_restart(lab, tmp_path):
+    path, _, _ = lab
+    replacement = tmp_path / "replacement.db"
+    original = tmp_path / "original.db"
+    with closing(sqlite3.connect(path)) as src, closing(sqlite3.connect(replacement)) as dst:
+        src.backup(dst)
+    replacement_before = _snapshot(replacement)
+    with _server(path, tmp_path / "identity-before.log") as url:
+        status, body = _send_load(url, "A07-FIRST")
+        assert status == 200
+        assert body["status"] == "accepted"
+        original_before = _snapshot(path)
+        # No SQLite connection or WAL sidecar may remain open during the
+        # simulated replacement. This is a disposable database only.
+        for suffix in ("-wal", "-shm"):
+            assert not path.with_name(path.name + suffix).exists()
+        path.rename(original)
+        replacement.rename(path)
+        status, body = _send_load(url, "A07-SECOND")
+        assert status == 503
+        assert "status" not in body
+        assert _snapshot(path) == replacement_before
+        path.rename(replacement)
+        original.rename(path)
+        assert _send_load(url, "A07-SECOND")[0] == 503
+        assert _snapshot(path) == original_before
+    with _server(path, tmp_path / "identity-after.log") as url:
+        status, body = _send_load(url, "A07-SECOND")
+        assert status == 200
+        assert body["status"] == "accepted"
+        status, body = _send_load(url, "A07-SECOND")
+        assert status == 200
+        assert body["status"] == "already_accepted"
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT quantity FROM inventory").fetchone() == (11,)
+        assert conn.execute("SELECT event_id FROM events ORDER BY event_id").fetchall() == [
+            ("A07-FIRST",), ("A07-SECOND",),
+        ]
+    assert _snapshot(replacement) == replacement_before
+    assert "Operational database identity changed" in (
+        tmp_path / "identity-before.log"
+    ).read_text(encoding="utf-8")
