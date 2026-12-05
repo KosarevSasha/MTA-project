@@ -10,7 +10,7 @@ import secrets
 import sqlite3
 import time
 from collections import defaultdict, deque
-from contextlib import closing, contextmanager
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +21,7 @@ from fastapi.templating import Jinja2Templates
 
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
 from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.storage.operational import get_db_connection, get_db_path as get_db_path
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -191,24 +192,6 @@ def logout(request: Request):
     response.delete_cookie(COOKIE_NAME, path="/")
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-def get_db_path():
-    return os.getenv("MTA_DB_PATH", "mta.db")
-
-
-@contextmanager
-def get_db_connection():
-    """Open a connection; commit on success, roll back on error, always close."""
-    conn = sqlite3.connect(get_db_path(), timeout=5)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
-    try:
-        with conn:
-            yield conn
-    finally:
-        conn.close()
 
 
 def to_db_time(value):
