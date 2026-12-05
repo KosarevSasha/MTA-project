@@ -119,7 +119,10 @@ def _authorize(action, arg1, arg2, database, trigger):
         sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA,
     ):
         return sqlite3.SQLITE_DENY
-    if "schema_migrations" in (arg1, arg2):
+    if any(
+        isinstance(name, str) and name.casefold() == "schema_migrations"
+        for name in (arg1, arg2)
+    ):
         return sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK
 
@@ -201,9 +204,42 @@ def _backup(source: Path, destination: Path, scripts: list[bytes],
             if _version(dst, scripts, migrations) != version:
                 raise MigrationError("Backup schema version mismatch")
             _verify_preservation(dst, capture(src))
+            if _ledger(dst) != _ledger(src) or _sequences(dst) != _sequences(src):
+                raise MigrationError("Backup metadata mismatch")
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
+
+
+def _ledger(conn: sqlite3.Connection):
+    if conn.execute(
+        "SELECT 1 FROM main.sqlite_schema WHERE name = 'schema_migrations'"
+    ).fetchone() is None:
+        return []
+    return conn.execute(
+        "SELECT * FROM main.schema_migrations ORDER BY version"
+    ).fetchall()
+
+
+def _sequences(conn: sqlite3.Connection) -> dict[str, int]:
+    if conn.execute(
+        "SELECT 1 FROM main.sqlite_schema WHERE name = 'sqlite_sequence'"
+    ).fetchone() is None:
+        return {}
+    rows = conn.execute("SELECT name, seq FROM main.sqlite_sequence").fetchall()
+    result = {}
+    for name, seq in rows:
+        if not isinstance(name, str) or type(seq) is not int or seq < 0 or name in result:
+            raise MigrationError("Invalid AUTOINCREMENT sequence metadata")
+        result[name] = seq
+    return result
+
+
+def _verify_sequences(conn: sqlite3.Connection, before: dict[str, int]):
+    after = _sequences(conn)
+    for name, value in before.items():
+        if after.get(name, -1) < value:
+            raise MigrationError(f"AUTOINCREMENT sequence reduced: {name}")
 
 
 def _verify_preservation(conn: sqlite3.Connection, before):
@@ -290,9 +326,14 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
                scripts: list[bytes], migrations: list[Migration]):
     started = time.monotonic()
     before = capture(conn)
+    ledger_before = _ledger(conn)
+    sequences_before = _sequences(conn)
     _execute_script(conn, migration.sql)
     _integrity(conn)
     _verify_preservation(conn, before)
+    if _ledger(conn) != ledger_before:
+        raise MigrationError("Migration ledger changed")
+    _verify_sequences(conn, sequences_before)
     conn.execute(
         "INSERT INTO schema_migrations VALUES (?, ?, ?, ?, ?, ?)",
         (migration.version, migration.name, migration.checksum,

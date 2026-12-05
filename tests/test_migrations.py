@@ -259,3 +259,55 @@ def test_preservation_allows_new_columns(historical, tmp_path, migration_root):
         assert conn.execute(
             "SELECT price, received_at FROM sales ORDER BY sale_id"
         ).fetchall() == [(100, None), (200, None)]
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE SCHEMA_MIGRATIONS SET applied_at = 'changed';",
+    "UPDATE Schema_Migrations SET server_version = 'changed';",
+    "DELETE FROM SCHEMA_MIGRATIONS;",
+])
+def test_ledger_case_insensitive_guard(legacy, tmp_path, migration_root, sql):
+    root, directory = migration_root
+    (directory / "002_bad.sql").write_text(sql, encoding="utf-8")
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    with closing(sqlite3.connect(legacy)) as conn:
+        before = conn.execute("SELECT * FROM schema_migrations").fetchall()
+    with pytest.raises(sqlite3.DatabaseError):
+        apply_pending(legacy, tmp_path / "backup.db", root=root)
+    assert inspect(legacy, root=root) == 1
+    with closing(sqlite3.connect(legacy)) as conn:
+        assert conn.execute("SELECT * FROM schema_migrations").fetchall() == before
+
+
+def test_sequence_reduction_refused(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("UPDATE sqlite_sequence SET seq = 130 WHERE name = 'sales'")
+    (directory / "002_bad.sql").write_text(
+        "UPDATE sqlite_sequence SET seq = 2 WHERE name = 'sales';",
+        encoding="utf-8",
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(MigrationError, match="AUTOINCREMENT sequence reduced: sales"):
+        apply_pending(historical, tmp_path / "backup.db", root=root)
+    assert inspect(historical, root=root) == 1
+    with closing(sqlite3.connect(historical)) as conn:
+        assert conn.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
+        ).fetchone() == (130,)
+
+
+def test_sequence_preserved_on_extension(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("UPDATE sqlite_sequence SET seq = 130 WHERE name = 'sales'")
+    (directory / "002_extend.sql").write_text(
+        "ALTER TABLE sales ADD COLUMN received_at TEXT;", encoding="utf-8"
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    assert apply_pending(historical, tmp_path / "backup.db", root=root) == [2]
+    for path in (historical, tmp_path / "backup.db"):
+        with closing(sqlite3.connect(path)) as conn:
+            assert conn.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
+            ).fetchone() == (130,)
