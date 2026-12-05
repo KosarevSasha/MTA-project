@@ -1,7 +1,6 @@
 """MTA server v1.5 (stage 2): device and operator authentication (SQLite3)."""
 
 import hmac
-import json
 import logging
 import os
 import sqlite3
@@ -29,14 +28,15 @@ from mta_project.auth import (
 )
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
 from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.services.events import process_event
 from mta_project.services.heartbeat import process_heartbeat
 from mta_project.storage.operational import get_db_connection, get_db_path as get_db_path
-from mta_project.time_utils import from_db_time, to_db_time
+from mta_project.time_utils import from_db_time, to_db_time as to_db_time
 from mta_project.validation import (
-    bad_request,
+    bad_request as bad_request,
     require_positive_int as require_positive_int,
     require_text as require_text,
-    validate_event,
+    validate_event as validate_event,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -177,246 +177,7 @@ def get_device(device_id: str, _operator=Depends(require_operator)):
 @app.post("/api/v1/device/events")
 def receive_event(event: DeviceEvent, x_mta_key: str | None = Header(default=None)):
     require_device_key(event.device_id, x_mta_key)
-    try:
-        validate_event(event)
-    except ValueError as error:
-        raise bad_request(event.event_id, str(error))
-
-    try:
-        with get_db_connection() as conn:
-            with closing(conn.cursor()) as cur:
-                cur.execute(
-                    """
-                    INSERT INTO events (
-                        event_id,
-                        device_id,
-                        event_type,
-                        session_id,
-                        created_at,
-                        data
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (event_id) DO NOTHING
-                    RETURNING event_id
-                    """,
-                    (
-                        event.event_id,
-                        event.device_id,
-                        event.event_type,
-                        event.session_id,
-                        to_db_time(event.created_at),
-                        json.dumps(event.data),
-                    ),
-                )
-
-                if not cur.fetchall():
-                    return {
-                        "status": "already_accepted",
-                        "event_id": event.event_id,
-                    }
-
-                if event.event_type == "SALE":
-                    cur.execute(
-                        """
-                        INSERT INTO sales (
-                            session_id,
-                            device_id,
-                            product_id,
-                            price,
-                            payment,
-                            dispense,
-                            sold_at,
-                            event_id
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            event.session_id,
-                            event.device_id,
-                            event.data["product_id"],
-                            event.data["price"],
-                            event.data["payment"],
-                            event.data["dispense"],
-                            to_db_time(event.created_at),
-                            event.event_id,
-                        ),
-                    )
-
-                    cur.execute(
-                        """
-                        UPDATE inventory
-                        SET quantity = quantity - 1
-                        WHERE device_id = ?
-                          AND product_id = ?
-                          AND quantity > 0
-                        RETURNING quantity
-                        """,
-                        (
-                            event.device_id,
-                            event.data["product_id"],
-                        ),
-                    )
-
-                    if not cur.fetchall():
-                        raise ValueError("Product not found or inventory is empty")
-
-                elif event.event_type == "LOAD":
-                    cur.execute(
-                        """
-                        UPDATE inventory
-                        SET quantity = quantity + ?
-                        WHERE device_id = ?
-                          AND product_id = ?
-                        RETURNING quantity
-                        """,
-                        (
-                            event.data["quantity"],
-                            event.device_id,
-                            event.data["product_id"],
-                        ),
-                    )
-
-                    if not cur.fetchall():
-                        raise ValueError("Inventory record not found")
-
-                elif event.event_type == "UNLOAD":
-                    cur.execute(
-                        """
-                        UPDATE inventory
-                        SET quantity = quantity - ?
-                        WHERE device_id = ?
-                          AND product_id = ?
-                          AND quantity >= ?
-                        RETURNING quantity
-                        """,
-                        (
-                            event.data["quantity"],
-                            event.device_id,
-                            event.data["product_id"],
-                            event.data["quantity"],
-                        ),
-                    )
-
-                    if not cur.fetchall():
-                        raise ValueError("Product not found or insufficient inventory")
-
-                elif event.event_type == "ERROR_SET":
-                    cur.execute(
-                        """
-                        INSERT INTO device_errors (
-                            device_id,
-                            error_code,
-                            occurred_at,
-                            set_event_id,
-                            details
-                        )
-                        VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT (device_id, error_code)
-                            WHERE cleared_at IS NULL
-                        DO NOTHING
-                        """,
-                        (
-                            event.device_id,
-                            event.data["error_code"],
-                            to_db_time(event.created_at),
-                            event.event_id,
-                            json.dumps(event.data),
-                        ),
-                    )
-
-                    cur.execute(
-                        """
-                        UPDATE devices
-                        SET active_error = ?
-                        WHERE device_id = ?
-                        """,
-                        (
-                            event.data["error_code"],
-                            event.device_id,
-                        ),
-                    )
-
-                elif event.event_type == "ERROR_CLEAR":
-                    cur.execute(
-                        """
-                        UPDATE device_errors
-                        SET cleared_at = ?,
-                            clear_event_id = ?
-                        WHERE error_id = (
-                            SELECT error_id
-                            FROM device_errors
-                            WHERE device_id = ?
-                              AND error_code = ?
-                              AND cleared_at IS NULL
-                        )
-                        RETURNING error_id
-                        """,
-                        (
-                            to_db_time(event.created_at),
-                            event.event_id,
-                            event.device_id,
-                            event.data["error_code"],
-                        ),
-                    )
-
-                    if not cur.fetchall():
-                        raise ValueError("No active fault with this error_code")
-
-                    cur.execute(
-                        """
-                        UPDATE devices
-                        SET active_error = COALESCE(
-                            (
-                                SELECT error_code
-                                FROM device_errors
-                                WHERE device_id = ?
-                                  AND cleared_at IS NULL
-                                ORDER BY occurred_at DESC, error_id DESC
-                                LIMIT 1
-                            ),
-                            'NONE'
-                        )
-                        WHERE device_id = ?
-                        """,
-                        (
-                            event.device_id,
-                            event.device_id,
-                        ),
-                    )
-
-        return {
-            "status": "accepted",
-            "event_id": event.event_id,
-        }
-
-    except ValueError as error:
-        raise bad_request(event.event_id, str(error))
-
-    except sqlite3.IntegrityError as error:
-        code = getattr(error, "sqlite_errorname", "")
-        if code == "SQLITE_CONSTRAINT_FOREIGNKEY":
-            reason = "Unknown device or product"
-        elif code in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY"):
-            reason = "Conflicting sale or session_id"
-        elif code == "SQLITE_CONSTRAINT_CHECK":
-            reason = "Invalid fault timestamps or constraints"
-        else:
-            logger.exception("Event integrity failure: %s", event.event_id)
-            raise HTTPException(
-                status_code=503,
-                detail="Database temporarily unavailable",
-            )
-        raise bad_request(event.event_id, reason)
-
-    except sqlite3.Error:
-        logger.exception(
-            "Event database failure: ?",
-            event.event_id,
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Database temporarily unavailable",
-        )
+    return process_event(event)
 
 
 # --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---

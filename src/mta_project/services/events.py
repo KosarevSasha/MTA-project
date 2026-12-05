@@ -1,0 +1,181 @@
+"""Operational event processing for the existing API v1."""
+
+import json
+import logging
+import sqlite3
+from contextlib import closing
+
+from fastapi import HTTPException
+
+from mta_project.models import DeviceEvent
+from mta_project.services.faults import clear_fault, set_fault
+from mta_project.storage.operational import get_db_connection
+from mta_project.time_utils import to_db_time
+from mta_project.validation import bad_request, validate_event
+
+logger = logging.getLogger("mta_project.mta_server")
+
+
+def process_event(event: DeviceEvent):
+    try:
+        validate_event(event)
+    except ValueError as error:
+        raise bad_request(event.event_id, str(error))
+
+    try:
+        with get_db_connection() as conn:
+            with closing(conn.cursor()) as cur:
+                cur.execute(
+                    """
+                    INSERT INTO events (
+                        event_id,
+                        device_id,
+                        event_type,
+                        session_id,
+                        created_at,
+                        data
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (event_id) DO NOTHING
+                    RETURNING event_id
+                    """,
+                    (
+                        event.event_id,
+                        event.device_id,
+                        event.event_type,
+                        event.session_id,
+                        to_db_time(event.created_at),
+                        json.dumps(event.data),
+                    ),
+                )
+
+                if not cur.fetchall():
+                    return {
+                        "status": "already_accepted",
+                        "event_id": event.event_id,
+                    }
+
+                if event.event_type == "SALE":
+                    cur.execute(
+                        """
+                        INSERT INTO sales (
+                            session_id,
+                            device_id,
+                            product_id,
+                            price,
+                            payment,
+                            dispense,
+                            sold_at,
+                            event_id
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            event.session_id,
+                            event.device_id,
+                            event.data["product_id"],
+                            event.data["price"],
+                            event.data["payment"],
+                            event.data["dispense"],
+                            to_db_time(event.created_at),
+                            event.event_id,
+                        ),
+                    )
+
+                    cur.execute(
+                        """
+                        UPDATE inventory
+                        SET quantity = quantity - 1
+                        WHERE device_id = ?
+                          AND product_id = ?
+                          AND quantity > 0
+                        RETURNING quantity
+                        """,
+                        (
+                            event.device_id,
+                            event.data["product_id"],
+                        ),
+                    )
+
+                    if not cur.fetchall():
+                        raise ValueError("Product not found or inventory is empty")
+
+                elif event.event_type == "LOAD":
+                    cur.execute(
+                        """
+                        UPDATE inventory
+                        SET quantity = quantity + ?
+                        WHERE device_id = ?
+                          AND product_id = ?
+                        RETURNING quantity
+                        """,
+                        (
+                            event.data["quantity"],
+                            event.device_id,
+                            event.data["product_id"],
+                        ),
+                    )
+
+                    if not cur.fetchall():
+                        raise ValueError("Inventory record not found")
+
+                elif event.event_type == "UNLOAD":
+                    cur.execute(
+                        """
+                        UPDATE inventory
+                        SET quantity = quantity - ?
+                        WHERE device_id = ?
+                          AND product_id = ?
+                          AND quantity >= ?
+                        RETURNING quantity
+                        """,
+                        (
+                            event.data["quantity"],
+                            event.device_id,
+                            event.data["product_id"],
+                            event.data["quantity"],
+                        ),
+                    )
+
+                    if not cur.fetchall():
+                        raise ValueError("Product not found or insufficient inventory")
+
+                elif event.event_type == "ERROR_SET":
+                    set_fault(cur, event)
+
+                elif event.event_type == "ERROR_CLEAR":
+                    clear_fault(cur, event)
+
+        return {
+            "status": "accepted",
+            "event_id": event.event_id,
+        }
+
+    except ValueError as error:
+        raise bad_request(event.event_id, str(error))
+
+    except sqlite3.IntegrityError as error:
+        code = getattr(error, "sqlite_errorname", "")
+        if code == "SQLITE_CONSTRAINT_FOREIGNKEY":
+            reason = "Unknown device or product"
+        elif code in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY"):
+            reason = "Conflicting sale or session_id"
+        elif code == "SQLITE_CONSTRAINT_CHECK":
+            reason = "Invalid fault timestamps or constraints"
+        else:
+            logger.exception("Event integrity failure: %s", event.event_id)
+            raise HTTPException(
+                status_code=503,
+                detail="Database temporarily unavailable",
+            )
+        raise bad_request(event.event_id, reason)
+
+    except sqlite3.Error:
+        logger.exception(
+            "Event database failure: ?",
+            event.event_id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Database temporarily unavailable",
+        )
