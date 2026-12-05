@@ -311,3 +311,90 @@ def test_sequence_preserved_on_extension(historical, tmp_path, migration_root):
             assert conn.execute(
                 "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
             ).fetchone() == (130,)
+
+
+REBUILD_EVENTS = """
+CREATE TABLE events_new (
+    event_id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL REFERENCES devices(device_id),
+    event_type TEXT NOT NULL,
+    session_id TEXT,
+    created_at TEXT,
+    data TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(data))
+);
+INSERT INTO events_new SELECT * FROM events;
+DROP TABLE events;
+ALTER TABLE events_new RENAME TO events;
+"""
+
+
+def test_rebuild_parent_preserves_children(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("UPDATE sqlite_sequence SET seq = 130 WHERE name = 'sales'")
+    (directory / "002_rebuild.sql").write_text(
+        "-- mta: rebuild\n" + REBUILD_EVENTS, encoding="utf-8"
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    assert apply_pending(historical, tmp_path / "backup.db", root=root) == [2]
+    assert inspect(historical, root=root) == 2
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("SELECT COUNT(*) FROM sales").fetchone() == (2,)
+        assert conn.execute("SELECT COUNT(*) FROM device_errors").fetchone() == (1,)
+        assert conn.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
+        ).fetchone() == (130,)
+        conn.execute(
+            "INSERT INTO events VALUES ('NEW', 'MTA-001', 'LOAD', NULL, NULL, '{}')"
+        )
+
+
+def test_rebuild_without_directive_refused(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_rebuild.sql").write_text(REBUILD_EVENTS, encoding="utf-8")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(sqlite3.IntegrityError):
+        apply_pending(historical, tmp_path / "backup.db", root=root)
+    assert inspect(historical, root=root) == 1
+
+
+def test_rebuild_orphan_rolls_back(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_rebuild.sql").write_text(
+        "-- mta: rebuild\n" + REBUILD_EVENTS + "DELETE FROM events WHERE event_id = 'E1';",
+        encoding="utf-8",
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(MigrationError, match="Foreign key"):
+        apply_pending(historical, tmp_path / "backup.db", root=root)
+    assert inspect(historical, root=root) == 1
+    with closing(sqlite3.connect(historical)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (3,)
+
+
+def test_rebuild_cannot_control_pragmas(historical, tmp_path, migration_root):
+    root, directory = migration_root
+    (directory / "002_rebuild.sql").write_text(
+        "-- mta: rebuild\nPRAGMA foreign_keys = OFF;", encoding="utf-8"
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    with pytest.raises(sqlite3.DatabaseError):
+        apply_pending(historical, tmp_path / "backup.db", root=root)
+    assert inspect(historical, root=root) == 1
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_rebuild_transaction_restores_foreign_keys(fail):
+    from mta_project.maintenance.migrations import _migration_transaction
+
+    with closing(sqlite3.connect(":memory:")) as conn:
+        if fail:
+            with pytest.raises(RuntimeError), _migration_transaction(conn, rebuild=True):
+                assert conn.execute("PRAGMA foreign_keys").fetchone() == (0,)
+                raise RuntimeError("interrupted")
+        else:
+            with _migration_transaction(conn, rebuild=True):
+                assert conn.execute("PRAGMA foreign_keys").fetchone() == (0,)
+        assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
+        assert not conn.in_transaction

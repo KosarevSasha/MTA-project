@@ -1,3 +1,5 @@
 # Operational migrations
 
 Version 001 is the explicit BASELINE using the original root SQL files. Subsequent scripts are named 002_name.sql, 003_name.sql, etc. Applied scripts are immutable. Scripts must not manage transactions, PRAGMAs, attached databases, or the migration ledger. Each script must also be replayable on the empty reference schema. Stop all application writers before applying. Use a new backup path for each apply invocation. No production migration is included yet.
+
+For a reviewed parent-table rebuild only, use the exact first line `-- mta: rebuild`. The directive is included in the script checksum. The manager disables FK enforcement on the dedicated connection before BEGIN, checks all foreign keys before COMMIT and restores enforcement afterward, including after rollback. Preserve original rows, columns, ledger and AUTOINCREMENT high-water marks. Ordinary scripts retain FK enforcement. Do not rename the original parent table before rebuilding; create a replacement, copy, drop original, rename replacement and recreate indexes/triggers. Test on a populated copy before use.

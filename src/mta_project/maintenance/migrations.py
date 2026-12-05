@@ -93,6 +93,11 @@ class Migration:
     sql: str
 
     @property
+    def rebuild(self) -> bool:
+        # The directive is part of the checksummed SQL, not a runtime override.
+        return self.sql.splitlines()[:1] == ["-- mta: rebuild"]
+
+    @property
     def checksum(self) -> str:
         return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
 
@@ -148,6 +153,23 @@ def _execute_script(conn: sqlite3.Connection, sql: str):
         conn.set_authorizer(None)
 
 
+@contextmanager
+def _migration_transaction(conn: sqlite3.Connection, *, rebuild: bool):
+    if conn.in_transaction:
+        raise MigrationError("Migration requires a fresh transaction")
+    conn.execute("PRAGMA foreign_keys = OFF" if rebuild else "PRAGMA foreign_keys = ON")
+    try:
+        if conn.execute("PRAGMA foreign_keys").fetchone()[0] != int(not rebuild):
+            raise MigrationError("Unable to configure migration foreign keys")
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            yield
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+        if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+            raise MigrationError("Unable to restore foreign key enforcement")
+
+
 def _version(conn: sqlite3.Connection, scripts: list[bytes],
              migrations: list[Migration] | None = None) -> int:
     registered = conn.execute(
@@ -172,9 +194,9 @@ def _version(conn: sqlite3.Connection, scripts: list[bytes],
             reference.executescript(script.decode("utf-8"))
         reference.execute(LEDGER_SQL)
         for migration in available[:len(rows) - 1]:
-            with reference:
-                reference.execute("BEGIN")
+            with _migration_transaction(reference, rebuild=migration.rebuild):
                 _execute_script(reference, migration.sql)
+                _integrity(reference)
         if _schema(conn) != _schema(reference):
             raise MigrationError("Unrecognized operational schema; manual review required")
     return len(rows)
@@ -300,25 +322,20 @@ def apply_pending(path: Path, backup: Path, *, root: Path = ROOT) -> list[int]:
     applied = []
     with _connect(path, writable=True) as conn:
         with conn:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("BEGIN")
             version = _version(conn, scripts, migrations)
             _integrity(conn)
-            if version == 0:
-                raise MigrationError("Register BASELINE before applying migrations")
-            if version == BASELINE_VERSION + len(migrations):
-                return []
-            _backup(path, backup, scripts, migrations, version)
-            # Apply the first pending migration under the same lock as backup.
-            migration = migrations[version - BASELINE_VERSION]
-            _apply_one(conn, migration, scripts, migrations)
-            applied.append(migration.version)
-        for migration in migrations[applied[-1] - BASELINE_VERSION:]:
-            with conn:
-                conn.execute("BEGIN IMMEDIATE")
+        if version == 0:
+            raise MigrationError("Register BASELINE before applying migrations")
+        for migration in migrations[version - BASELINE_VERSION:]:
+            with _migration_transaction(conn, rebuild=migration.rebuild):
                 if _version(conn, scripts, migrations) != migration.version - 1:
                     raise MigrationError("Schema changed during migration sequence")
+                _integrity(conn)
+                if not applied:
+                    _backup(path, backup, scripts, migrations, version)
                 _apply_one(conn, migration, scripts, migrations)
-                applied.append(migration.version)
+            applied.append(migration.version)
     return applied
 
 
