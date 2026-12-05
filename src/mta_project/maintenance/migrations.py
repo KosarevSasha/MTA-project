@@ -14,7 +14,8 @@ from mta_project.maintenance.integrity import capture, differences
 
 BASELINE_VERSION = 1
 SERVER_VERSION = "v1.6-DIAG"
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[3]  # Checkout helper for existing DEV tests.
+RESOURCE_ROOT = Path(__file__).resolve().parent / "sql_resources"
 BASELINE_FILES = ("mta_schema.sql", "mta_errors.sql")
 LEDGER_SQL = """
 CREATE TABLE schema_migrations (
@@ -102,10 +103,18 @@ class Migration:
         return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
 
 
-def discover(root: Path = ROOT) -> list[Migration]:
+def discover(root: Path = RESOURCE_ROOT) -> list[Migration]:
     directory = root / "migrations" / "operational"
+    if not directory.is_dir():
+        raise MigrationError("Missing operational migration directory")
+    files = sorted(directory.glob("*.sql"))
+    if root.resolve() == RESOURCE_ROOT.resolve():
+        manifest = directory / "manifest.txt"
+        expected = manifest.read_text(encoding="utf-8").splitlines()
+        if [path.name for path in files] != expected:
+            raise MigrationError("Operational migration manifest mismatch")
     result = []
-    for path in sorted(directory.glob("*.sql")):
+    for path in files:
         match = re.fullmatch(r"([0-9]{3})_([a-z][a-z0-9_]*)\.sql", path.name)
         if match is None:
             raise MigrationError(f"Invalid migration filename: {path.name}")
@@ -202,7 +211,7 @@ def _version(conn: sqlite3.Connection, scripts: list[bytes],
     return len(rows)
 
 
-def inspect(path: Path, *, root: Path = ROOT) -> int:
+def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
     """Read-only baseline/schema and integrity validation."""
     scripts = _scripts(root)
     with _connect(path) as conn:
@@ -270,9 +279,10 @@ def _verify_preservation(conn: sqlite3.Connection, before):
         raise MigrationError("Data preservation failed: " + "; ".join(changed))
 
 
-def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
+def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> bool:
     """Register version 1 only; caller must stop application writers first."""
     scripts = _scripts(root)
+    discover(root)
     started = time.monotonic()
     with _connect(path, writable=True) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -306,12 +316,12 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = ROOT) -> bool:
     return True
 
 
-def plan(path: Path, *, root: Path = ROOT) -> list[int]:
+def plan(path: Path, *, root: Path = RESOURCE_ROOT) -> list[int]:
     version = inspect(path, root=root)
     return list(range(version + 1, BASELINE_VERSION + len(discover(root)) + 1))
 
 
-def apply_pending(path: Path, backup: Path, *, root: Path = ROOT) -> list[int]:
+def apply_pending(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> list[int]:
     """Apply each pending migration atomically; stop at the first failure.
 
     The caller must stop application writers for the entire operation.

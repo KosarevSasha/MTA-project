@@ -7,6 +7,7 @@ import pytest
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
+    RESOURCE_ROOT,
     ROOT,
     MigrationError,
     apply_baseline,
@@ -95,6 +96,7 @@ def test_invalid_foreign_key_refused(legacy, tmp_path):
 def test_baseline_accepts_cross_platform_line_endings(tmp_path, line_ending):
     scripts_root = tmp_path / "scripts"
     scripts_root.mkdir()
+    (scripts_root / "migrations" / "operational").mkdir(parents=True)
     path = tmp_path / "legacy.db"
     with closing(sqlite3.connect(path)) as conn:
         for name in BASELINE_FILES:
@@ -474,3 +476,37 @@ def test_rebuild_sales_high_water_mark(
                 _insert_sale(conn, "MTA-002", "DUP", "S1")
         else:
             assert _insert_sale(conn, "MTA-001", "NEXT", "NEXT") == 131
+
+
+def test_packaged_baseline_matches_original():
+    for name in BASELINE_FILES:
+        assert (RESOURCE_ROOT / name).read_text(encoding="utf-8") == (
+            ROOT / name
+        ).read_text(encoding="utf-8")
+
+
+def test_packaged_resources_independent_of_cwd(legacy, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert inspect(legacy) == 0
+    assert apply_baseline(legacy, tmp_path / "packaged.db")
+    assert inspect(legacy) == 1
+
+
+def test_missing_migration_directory_refused(legacy, tmp_path):
+    for name in BASELINE_FILES:
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    with pytest.raises(MigrationError, match="Missing operational migration directory"):
+        inspect(legacy, root=tmp_path)
+    with pytest.raises(MigrationError, match="Missing operational migration directory"):
+        apply_baseline(legacy, tmp_path / "backup.db", root=tmp_path)
+
+
+def test_packaged_manifest_detects_missing_script(tmp_path, monkeypatch):
+    from mta_project.maintenance import migrations
+
+    directory = tmp_path / "migrations" / "operational"
+    directory.mkdir(parents=True)
+    (directory / "manifest.txt").write_text("002_expected.sql\n", encoding="utf-8")
+    monkeypatch.setattr(migrations, "RESOURCE_ROOT", tmp_path)
+    with pytest.raises(MigrationError, match="manifest mismatch"):
+        discover(tmp_path)
