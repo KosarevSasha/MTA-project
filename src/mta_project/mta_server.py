@@ -18,9 +18,9 @@ from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
 
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
+from mta_project.models import DeviceEvent, Heartbeat
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -191,21 +191,6 @@ def logout(request: Request):
     response.delete_cookie(COOKIE_NAME, path="/")
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-class Heartbeat(BaseModel):
-    device_id: str
-    state: str
-    active_error: str
-
-
-class DeviceEvent(BaseModel):
-    event_id: str
-    device_id: str
-    event_type: str
-    session_id: str | None = None
-    created_at: datetime
-    data: dict = Field(default_factory=dict)
 
 
 def get_db_path():
