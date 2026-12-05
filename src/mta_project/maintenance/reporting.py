@@ -20,28 +20,85 @@ class MigrationReport:
     error: str | None = None
 
     def render(self, output_format: str = "text") -> str:
-        data = asdict(self)
         if output_format == "json":
-            return json.dumps(data, ensure_ascii=False, indent=2)
+            return json.dumps(asdict(self), ensure_ascii=False, indent=2)
         lines = [
-            f"MTA migration report | {self.started_at} | {self.server_version}",
+            "MTA MIGRATION REPORT",
+            f"Started (UTC): {self.started_at}",
+            f"Server: {self.server_version}",
             f"Database: {self.database}",
-            f"Backup: {self.backup} | verified={self.backup_verified}",
-            f"Outcome: {self.outcome}",
+            f"Backup: {self.backup}",
+            "Backup verification: " + ("VERIFIED" if self.backup_verified else "NOT CONFIRMED"),
         ]
         for step in self.steps:
-            lines.append(
+            lines.extend([
+                "",
                 f"Schema {step['from_version']} -> {step['to_version']}: "
-                f"{step['outcome']}"
-            )
-            for phase in ("before", "after"):
-                if step.get(phase) is not None:
-                    lines.append(f"  {phase}: {json.dumps(step[phase], ensure_ascii=False)}")
-            if step.get("checks"):
-                lines.append(f"  checks: {json.dumps(step['checks'])}")
+                f"{step['outcome']}",
+            ])
+            lines.extend(_render_step(step))
+        if not self.steps:
+            lines.extend(["", "No migration steps recorded."])
         if self.error:
-            lines.append(f"Error: {self.error}")
+            lines.extend(["", f"Error: {self.error}"])
+        lines.extend(["", f"RESULT: {self.outcome}"])
         return "\n".join(lines)
+
+
+def _comparison(title: str, before: dict, after: dict | None) -> list[str]:
+    lines = ["", title]
+    keys = sorted(set(before) | set(after or {}))
+    if not keys:
+        lines.append("  (no entries)" if after is not None else "  (no before entries; after unconfirmed)")
+        return lines
+    width = max(24, *(len(str(key)) for key in keys))
+    lines.append(f"  {'Item':<{width}} {'BEFORE':>14} {'AFTER':>14}")
+    lines.append("  " + "-" * (width + 30))
+    for key in keys:
+        left = str(before.get(key, "-"))
+        right = "UNCONFIRMED" if after is None else str(after.get(key, "-"))
+        lines.append(f"  {key!s:<{width}} {left:>14} {right:>14}")
+    return lines
+
+
+def _inventory(snapshot_data: dict) -> dict:
+    return {
+        f"{row['device_id']!r} / {row['product_id']!r}": row["quantity"]
+        for row in snapshot_data["inventory"]
+    }
+
+
+def _counts(snapshot_data: dict) -> dict:
+    return {name: table["count"] for name, table in snapshot_data["tables"].items()}
+
+
+def _render_step(step: dict) -> list[str]:
+    before = step["before"]
+    after = step.get("after")
+    lines = _comparison("Operational data (row counts)", _counts(before),
+                        None if after is None else _counts(after))
+    lines.extend(_comparison(
+        "Revenue (stored price units)", {"Total": before["revenue_total"]},
+        None if after is None else {"Total": after["revenue_total"]},
+    ))
+    lines.extend(_comparison(
+        "Revenue by device", before["revenue_by_device"],
+        None if after is None else after["revenue_by_device"],
+    ))
+    lines.extend(_comparison(
+        "Inventory (device / product)", _inventory(before),
+        None if after is None else _inventory(after),
+    ))
+    lines.extend(_comparison(
+        "AUTOINCREMENT", before["autoincrement"],
+        None if after is None else after["autoincrement"],
+    ))
+    lines.extend(["", "Verification"])
+    if step.get("checks"):
+        lines.extend(f"  {name:<24} {value}" for name, value in step["checks"].items())
+    else:
+        lines.append("  NOT CONFIRMED")
+    return lines
 
 
 def snapshot(conn: sqlite3.Connection, sequences: dict[str, int],

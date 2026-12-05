@@ -655,3 +655,41 @@ def test_report_preserves_committed_steps_on_later_failure(legacy, tmp_path, mig
     assert [step["outcome"] for step in report.steps] == ["COMMIT", "NOT_CONFIRMED"]
     assert report.outcome == "FAILED"
     assert inspect(legacy, root=root) == 2
+
+
+def test_text_report_readable(historical, tmp_path):
+    from mta_project.maintenance.reporting import MigrationReport
+
+    backup = tmp_path / "backup.db"
+    report = MigrationReport("test", str(historical), str(backup))
+    assert apply_baseline(historical, backup, report=report)
+    output = report.render()
+    assert "BEFORE" in output and "AFTER" in output
+    assert "Backup verification: VERIFIED" in output
+    assert "Operational data (row counts)" in output
+    assert "Revenue (stored price units)" in output
+    assert "Revenue by device" in output
+    assert "'MTA-001' / 'COLA'" in output
+    assert "AUTOINCREMENT" in output
+    assert "historical_data" in output
+    assert output.endswith("RESULT: COMMIT")
+    assert '"checksum"' not in output
+    assert '"checksum"' in report.render("json")
+
+
+def test_text_report_does_not_claim_failed_commit(historical, tmp_path, migration_root):
+    from mta_project.maintenance.reporting import MigrationReport
+
+    root, directory = migration_root
+    (directory / "002_bad.sql").write_text("UPDATE sales SET price = 999;")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    backup = tmp_path / "backup.db"
+    report = MigrationReport("test", str(historical), str(backup))
+    with pytest.raises(MigrationError):
+        apply_pending(historical, backup, root=root, report=report)
+    output = report.render()
+    assert "Schema 1 -> 2: NOT_CONFIRMED" in output
+    assert "UNCONFIRMED" in output
+    assert "Error: MigrationError:" in output
+    assert output.endswith("RESULT: FAILED")
+    assert "RESULT: COMMIT" not in output
