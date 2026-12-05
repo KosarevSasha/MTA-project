@@ -33,8 +33,10 @@ class MigrationReport:
         for step in self.steps:
             lines.extend([
                 "",
-                f"Schema {step['from_version']} -> {step['to_version']}: "
-                f"{step['outcome']}",
+                (
+                    f"Schema {step['from_version']} -> {step['to_version']}: "
+                    f"{step['outcome']}"
+                ),
             ])
             lines.extend(_render_step(step))
         if not self.steps:
