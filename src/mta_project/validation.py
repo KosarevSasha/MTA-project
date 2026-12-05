@@ -11,7 +11,7 @@ def require_text(value, field):
 
 def require_positive_int(value, field):
     if type(value) is not int or value <= 0:
-        raise ValueError("{field} must be a positive integer")
+        raise ValueError(f"{field} must be a positive integer")
     return value
 
 

@@ -6,7 +6,8 @@ import os
 def load_env_file(path):
     """Load KEY=VALUE lines into os.environ; variables already set win."""
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        with open(path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
     except FileNotFoundError:
         return False
     for line in lines:

@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
@@ -48,7 +48,7 @@ def read_device(device_id: str):
     if last_seen is not None:
         seconds_since_last_seen = max(
             0.0,
-            (datetime.now(timezone.utc) - last_seen).total_seconds(),
+            (datetime.now(UTC) - last_seen).total_seconds(),
         )
 
     communication = (
@@ -73,50 +73,49 @@ def read_device(device_id: str):
 
 def read_monitor(device_id: str):
     try:
-        with get_db_connection() as conn:
-            with closing(conn.cursor()) as cur:
-                cur.execute(
-                    """
-                    SELECT device_id, name, location, machine_state,
-                           active_error, last_seen
-                    FROM devices WHERE device_id = ?
-                """,
-                    (device_id,),
-                )
-                device = cur.fetchone()
-                if device is None:
-                    raise HTTPException(status_code=404, detail="Device not found")
+        with get_db_connection() as conn, closing(conn.cursor()) as cur:
+            cur.execute(
+                """
+                SELECT device_id, name, location, machine_state,
+                       active_error, last_seen
+                FROM devices WHERE device_id = ?
+            """,
+                (device_id,),
+            )
+            device = cur.fetchone()
+            if device is None:
+                raise HTTPException(status_code=404, detail="Device not found")
 
-                cur.execute(
-                    """
-                    SELECT i.product_id, i.quantity
-                    FROM inventory AS i
-                    WHERE i.device_id = ?
-                    ORDER BY i.product_id
-                """,
-                    (device_id,),
-                )
-                inventory = [dict(row) for row in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT i.product_id, i.quantity
+                FROM inventory AS i
+                WHERE i.device_id = ?
+                ORDER BY i.product_id
+            """,
+                (device_id,),
+            )
+            inventory = [dict(row) for row in cur.fetchall()]
 
-                cur.execute(
-                    """
-                    SELECT session_id, product_id, price, sold_at
-                    FROM sales WHERE device_id = ?
-                    ORDER BY sold_at DESC, session_id DESC LIMIT 10
-                """,
-                    (device_id,),
-                )
-                sales = [dict(row) for row in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT session_id, product_id, price, sold_at
+                FROM sales WHERE device_id = ?
+                ORDER BY sold_at DESC, session_id DESC LIMIT 10
+            """,
+                (device_id,),
+            )
+            sales = [dict(row) for row in cur.fetchall()]
 
-                cur.execute(
-                    """
-                    SELECT error_code, occurred_at, cleared_at
-                    FROM device_errors WHERE device_id = ?
-                    ORDER BY occurred_at DESC, error_id DESC LIMIT 10
-                """,
-                    (device_id,),
-                )
-                errors = [dict(row) for row in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT error_code, occurred_at, cleared_at
+                FROM device_errors WHERE device_id = ?
+                ORDER BY occurred_at DESC, error_id DESC LIMIT 10
+            """,
+                (device_id,),
+            )
+            errors = [dict(row) for row in cur.fetchall()]
     except sqlite3.Error:
         logger.exception("Monitor database failure")
         raise HTTPException(status_code=503, detail="Database temporarily unavailable")
@@ -124,7 +123,7 @@ def read_monitor(device_id: str):
     device = dict(device)
     last_seen = from_db_time(device["last_seen"])
     age = (
-        max(0.0, (datetime.now(timezone.utc) - last_seen).total_seconds())
+        max(0.0, (datetime.now(UTC) - last_seen).total_seconds())
         if last_seen is not None
         else None
     )

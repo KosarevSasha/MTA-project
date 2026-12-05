@@ -3,7 +3,7 @@
 import logging
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
@@ -51,7 +51,7 @@ def process_heartbeat(data: Heartbeat):
                     data.device_id,
                     data.state,
                     data.active_error,
-                    to_db_time(datetime.now(timezone.utc)),
+                    to_db_time(datetime.now(UTC)),
                     data.device_id,
                 ),
             )

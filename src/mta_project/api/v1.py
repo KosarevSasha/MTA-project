@@ -9,6 +9,7 @@ from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.monitor import read_device, read_monitor
 
 router = APIRouter()
+operator_required = Depends(require_operator)
 
 
 @router.post("/api/v1/device/heartbeat")
@@ -18,7 +19,7 @@ def heartbeat(data: Heartbeat, x_mta_key: str | None = Header(default=None)):
 
 
 @router.get("/api/v1/devices/{device_id}")
-def get_device(device_id: str, _operator=Depends(require_operator)):
+def get_device(device_id: str, _operator=operator_required):
     return read_device(device_id)
 
 
@@ -30,5 +31,5 @@ def receive_event(event: DeviceEvent, x_mta_key: str | None = Header(default=Non
 
 # --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---
 @router.get("/api/v1/monitor/{device_id}")
-def monitor_device(device_id: str, _operator=Depends(require_operator)):
+def monitor_device(device_id: str, _operator=operator_required):
     return read_monitor(device_id)

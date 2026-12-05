@@ -78,9 +78,7 @@ def _verify_password(password, stored):
 
 
 def _sign_session(signing_key):
-    payload = "admin:{}:{}".format(
-        int(time.time()) + SESSION_LIFETIME, secrets.token_hex(16)
-    )
+    payload = f"admin:{int(time.time()) + SESSION_LIFETIME}:{secrets.token_hex(16)}"
     body = _b64(payload.encode("utf-8"))
     signature = _b64(
         hmac.new(signing_key, body.encode("ascii"), hashlib.sha256).digest()
