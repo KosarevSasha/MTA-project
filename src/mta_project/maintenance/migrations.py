@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mta_project.maintenance.integrity import capture, differences
+from mta_project.maintenance.reporting import MigrationReport, snapshot
 
 BASELINE_VERSION = 1
 SERVER_VERSION = "v1.6-DIAG"
@@ -300,7 +301,56 @@ def _verify_preservation(conn: sqlite3.Connection, before):
         raise MigrationError("Data preservation failed: " + "; ".join(changed))
 
 
-def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> bool:
+def _begin_report_step(report: MigrationReport | None, conn: sqlite3.Connection,
+                       version: int, target: int):
+    if report is None:
+        return None
+    step = {
+        "from_version": version, "to_version": target, "outcome": "IN_PROGRESS",
+        "before": snapshot(conn, _sequences(conn)), "after": None,
+    }
+    report.steps.append(step)
+    return step
+
+
+def _finish_report_step(step, conn: sqlite3.Connection):
+    if step is not None:
+        step["after"] = snapshot(conn, _sequences(conn))
+        step["checks"] = {
+            "schema": "OK", "integrity": "OK", "foreign_keys": "OK",
+            "historical_data": "OK", "ledger": "OK", "autoincrement": "OK",
+        }
+
+
+@contextmanager
+def _report_operation(report: MigrationReport | None):
+    try:
+        yield
+    except BaseException as error:
+        if report is not None:
+            report.error = f"{type(error).__name__}: {error}"
+            # A failure outside a transaction or during commit must not be
+            # described as a proven rollback without a fresh verification.
+            report.outcome = "FAILED"
+            for step in report.steps:
+                if step["outcome"] == "IN_PROGRESS":
+                    step["outcome"] = "NOT_CONFIRMED"
+                    step["after"] = None
+                    step.pop("checks", None)
+        raise
+    else:
+        if report is not None:
+            report.outcome = "COMMIT" if report.steps else "NO_CHANGES"
+
+
+def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT,
+                   report: MigrationReport | None = None) -> bool:
+    with _report_operation(report):
+        return _apply_baseline(path, backup, root=root, report=report)
+
+
+def _apply_baseline(path: Path, backup: Path, *, root: Path,
+                    report: MigrationReport | None) -> bool:
     """Register version 1 only; caller must stop application writers first."""
     scripts = _scripts(root)
     discover(root)
@@ -314,7 +364,10 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> b
         # The reserved write lock prevents another writer changing the source
         # between validation, backup and registration. Backup uses a reader.
         before = capture(conn)
+        step = _begin_report_step(report, conn, version, BASELINE_VERSION)
         _backup(path, backup, scripts)
+        if report is not None:
+            report.backup_verified = True
         conn.execute(LEDGER_SQL)
         conn.execute(
             """
@@ -334,6 +387,9 @@ def apply_baseline(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> b
         _integrity(conn)
         _verify_preservation(conn, before)
         _version(conn, scripts)
+        _finish_report_step(step, conn)
+    if step is not None:
+        step["outcome"] = "COMMIT"
     return True
 
 
@@ -342,7 +398,14 @@ def plan(path: Path, *, root: Path = RESOURCE_ROOT) -> list[int]:
     return list(range(version + 1, BASELINE_VERSION + len(discover(root)) + 1))
 
 
-def apply_pending(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> list[int]:
+def apply_pending(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT,
+                  report: MigrationReport | None = None) -> list[int]:
+    with _report_operation(report):
+        return _apply_pending(path, backup, root=root, report=report)
+
+
+def _apply_pending(path: Path, backup: Path, *, root: Path,
+                   report: MigrationReport | None) -> list[int]:
     """Apply each pending migration atomically; stop at the first failure.
 
     The caller must stop application writers for the entire operation.
@@ -363,9 +426,15 @@ def apply_pending(path: Path, backup: Path, *, root: Path = RESOURCE_ROOT) -> li
                 if _version(conn, scripts, migrations) != migration.version - 1:
                     raise MigrationError("Schema changed during migration sequence")
                 _integrity(conn)
+                step = _begin_report_step(report, conn, migration.version - 1, migration.version)
                 if not applied:
                     _backup(path, backup, scripts, migrations, version)
+                    if report is not None:
+                        report.backup_verified = True
                 _apply_one(conn, migration, scripts, migrations)
+                _finish_report_step(step, conn)
+            if step is not None:
+                step["outcome"] = "COMMIT"
             applied.append(migration.version)
     return applied
 
@@ -397,23 +466,36 @@ def main():
     parser.add_argument("operation", choices=("status", "plan", "check", "apply"))
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--backup", type=Path)
+    parser.add_argument("--report-format", choices=("text", "json"))
     args = parser.parse_args()
+    report = None
     try:
         if args.operation == "apply":
             if args.backup is None:
                 parser.error("apply requires --backup; stop application writers first")
+            if args.report_format:
+                report = MigrationReport(SERVER_VERSION, str(args.db), str(args.backup))
             if inspect(args.db) == 0:
-                apply_baseline(args.db, args.backup)
-                print("Baseline registered; run apply again for pending migrations")
+                apply_baseline(args.db, args.backup, report=report)
+                if report is None:
+                    print("Baseline registered; run apply again for pending migrations")
             else:
-                print(f"Applied migrations: {apply_pending(args.db, args.backup)}")
+                applied = apply_pending(args.db, args.backup, report=report)
+                if report is None:
+                    print(f"Applied migrations: {applied}")
         else:
             version = inspect(args.db)
             print(f"Operational schema: {version}")
             if args.operation == "plan":
                 print(f"Pending versions: {plan(args.db)}")
-    except (MigrationError, OSError, sqlite3.Error) as error:
+    except (MigrationError, OSError, sqlite3.Error, KeyboardInterrupt) as error:
+        if report is not None and report.outcome == "IN_PROGRESS":
+            report.outcome = "FAILED"
+            report.error = f"{type(error).__name__}: {error}"
         parser.exit(1, f"Migration refused: {error}\n")
+    finally:
+        if report is not None:
+            print(report.render(args.report_format or "text"))
 
 
 if __name__ == "__main__":

@@ -580,3 +580,78 @@ def test_packaged_reference_required(tmp_path, monkeypatch):
     monkeypatch.setattr(migrations, "RESOURCE_ROOT", tmp_path)
     with pytest.raises(MigrationError, match="Missing reference schema script"):
         discover(tmp_path)
+
+
+def test_migration_report_success(historical, tmp_path, migration_root):
+    import json
+
+    from mta_project.maintenance.reporting import MigrationReport
+
+    root, directory = migration_root
+    (directory / "002_extend.sql").write_text(
+        "ALTER TABLE sales ADD COLUMN received_at TEXT;", encoding="utf-8"
+    )
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    report = MigrationReport("test", str(historical), str(tmp_path / "backup.db"))
+    assert apply_pending(historical, tmp_path / "backup.db", root=root, report=report) == [2]
+    data = json.loads(report.render("json"))
+    assert data["outcome"] == "COMMIT"
+    assert data["backup_verified"]
+    step = data["steps"][0]
+    assert (step["from_version"], step["to_version"]) == (1, 2)
+    assert step["outcome"] == "COMMIT"
+    assert step["checks"]["historical_data"] == "OK"
+    for phase in ("before", "after"):
+        assert step[phase]["revenue_total"] == 300
+        assert step[phase]["revenue_by_device"] == {"MTA-001": 300}
+        assert step[phase]["inventory"][0]["quantity"] == 7
+        assert step[phase]["tables"]["sales"]["count"] == 2
+        assert step[phase]["autoincrement"]["sales"] == 2
+    assert "Schema 1 -> 2: COMMIT" in report.render()
+
+
+def test_migration_report_failure(historical, tmp_path, migration_root):
+    from mta_project.maintenance.reporting import MigrationReport
+
+    root, directory = migration_root
+    (directory / "002_bad.sql").write_text("UPDATE sales SET price = 999;", encoding="utf-8")
+    apply_baseline(historical, tmp_path / "base.db", root=root)
+    report = MigrationReport("test", str(historical), str(tmp_path / "backup.db"))
+    with pytest.raises(MigrationError, match="Data preservation"):
+        apply_pending(historical, tmp_path / "backup.db", root=root, report=report)
+    assert report.outcome == "FAILED"
+    assert report.backup_verified
+    assert report.steps[0]["outcome"] == "NOT_CONFIRMED"
+    assert report.steps[0]["after"] is None
+    assert inspect(historical, root=root) == 1
+
+
+def test_baseline_report_and_noop(legacy, tmp_path):
+    from mta_project.maintenance.reporting import MigrationReport
+
+    backup = tmp_path / "backup.db"
+    report = MigrationReport("test", str(legacy), str(backup))
+    assert apply_baseline(legacy, backup, report=report)
+    assert report.outcome == "COMMIT"
+    assert report.steps[0]["from_version"] == 0
+    assert report.steps[0]["to_version"] == 1
+    assert report.backup_verified
+    noop = MigrationReport("test", str(legacy), str(backup))
+    assert not apply_baseline(legacy, backup, report=noop)
+    assert noop.outcome == "NO_CHANGES"
+    assert not noop.backup_verified
+
+
+def test_report_preserves_committed_steps_on_later_failure(legacy, tmp_path, migration_root):
+    from mta_project.maintenance.reporting import MigrationReport
+
+    root, directory = migration_root
+    (directory / "002_first.sql").write_text("CREATE TABLE example (x INTEGER);")
+    (directory / "003_bad.sql").write_text("UPDATE inventory SET quantity = 0;")
+    apply_baseline(legacy, tmp_path / "base.db", root=root)
+    report = MigrationReport("test", str(legacy), str(tmp_path / "backup.db"))
+    with pytest.raises(MigrationError):
+        apply_pending(legacy, tmp_path / "backup.db", root=root, report=report)
+    assert [step["outcome"] for step in report.steps] == ["COMMIT", "NOT_CONFIRMED"]
+    assert report.outcome == "FAILED"
+    assert inspect(legacy, root=root) == 2
