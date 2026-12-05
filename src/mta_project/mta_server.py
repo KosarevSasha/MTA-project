@@ -22,6 +22,13 @@ from fastapi.templating import Jinja2Templates
 from mta_project.config import get_listen_host, get_listen_port, load_env_file
 from mta_project.models import DeviceEvent, Heartbeat
 from mta_project.storage.operational import get_db_connection, get_db_path as get_db_path
+from mta_project.time_utils import from_db_time, to_db_time
+from mta_project.validation import (
+    bad_request,
+    require_positive_int as require_positive_int,
+    require_text,
+    validate_event,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -192,78 +199,6 @@ def logout(request: Request):
     response.delete_cookie(COOKIE_NAME, path="/")
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-def to_db_time(value):
-    """Fixed-width UTC ISO 8601 text, so string order equals time order."""
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
-def from_db_time(value):
-    if value is None:
-        return None
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
-
-
-def require_text(value, field):
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{field} must be a non-empty string")
-    return value
-
-
-def require_positive_int(value, field):
-    if type(value) is not int or value <= 0:
-        raise ValueError("{field} must be a positive integer")
-    return value
-
-
-def validate_event(event):
-    require_text(event.event_id, "event_id")
-    require_text(event.device_id, "device_id")
-
-    if event.created_at.tzinfo is None or event.created_at.utcoffset() is None:
-        raise ValueError("created_at must include timezone")
-
-    if event.event_type not in (
-        "SALE",
-        "LOAD",
-        "UNLOAD",
-        "ERROR_SET",
-        "ERROR_CLEAR",
-    ):
-        raise ValueError("unsupported event_type")
-
-    if event.event_type in ("LOAD", "UNLOAD"):
-        require_text(event.data.get("product_id"), "data.product_id")
-        require_positive_int(event.data.get("quantity"), "data.quantity")
-
-    if event.event_type in ("ERROR_SET", "ERROR_CLEAR"):
-        require_text(event.data.get("error_code"), "data.error_code")
-
-    if event.event_type == "SALE":
-        require_text(event.session_id, "session_id")
-        require_text(event.data.get("product_id"), "data.product_id")
-        require_positive_int(event.data.get("price"), "data.price")
-
-        if event.data.get("payment") != "SUCCESS":
-            raise ValueError("SALE requires payment=SUCCESS")
-
-        if event.data.get("dispense") != "SUCCESS":
-            raise ValueError("SALE requires dispense=SUCCESS")
-
-
-def bad_request(event_id, reason):
-    return HTTPException(
-        status_code=400,
-        detail={
-            "status": "bad_request",
-            "event_id": event_id,
-            "reason": reason,
-        },
-    )
 
 
 @app.post("/api/v1/device/heartbeat")
