@@ -32,7 +32,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -74,7 +74,7 @@ class VirtualMTA:
         timeout: float = 5.0,
         state: MTAState = MTAState.IDLE,
         active_errors: list[str] | None = None,
-        prices: dict[int, float] | None = None,
+        prices: dict[str, int] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.device_id = device_id
@@ -152,7 +152,7 @@ class VirtualMTA:
             "device_id": self.device_id,
             "event_type": event_type,
             "session_id": session_id,
-            "created_at": created_at or datetime.now(timezone.utc).isoformat(),
+            "created_at": created_at or datetime.now(UTC).isoformat(),
             "data": data,
         }
         status, answer = self.post("/api/v1/device/events", body)
@@ -409,9 +409,7 @@ def cmd_seed(args):
     finally:
         conn.close()
     print(
-        "seeded {} and {} products into {}".format(
-            args.device_id, len(DEFAULT_PRODUCTS), args.db
-        )
+        f"seeded {args.device_id} and {len(DEFAULT_PRODUCTS)} products into {args.db}"
     )
 
 
@@ -431,7 +429,7 @@ def log(message):
 
 def report(label, result):
     _body, status, answer = result
-    log("{:<12} -> {} {}".format(label, status, answer))
+    log(f"{label:<12} -> {status} {answer}")
 
 
 PRODUCT_KEYS = dict(zip("1", DEFAULT_PRODUCTS))
@@ -462,7 +460,7 @@ def handle_hardware_key(machine, key):
     else:
         result = machine.set_next_can(not machine.next_can_present)
         label = "next can " + ("present" if machine.next_can_present else "absent")
-    log("{} -> state={}".format(label, machine.state))
+    log(f"{label} -> state={machine.state}")
     if result:
         report("  " + result[0]["event_type"], result)
 
@@ -473,7 +471,7 @@ def handle_key(machine, key, last_sale):
         try:
             result = machine.sell(PRODUCT_KEYS[key])
         except RuntimeError as error:
-            log("продажа невозможна: {}".format(error))
+            log(f"продажа невозможна: {error}")
             return last_sale
         report("SALE " + PRODUCT_KEYS[key], result)
         return result[0] if result[1] == 200 else last_sale
@@ -513,7 +511,7 @@ def handle_key(machine, key, last_sale):
         try:
             handle_hardware_key(machine, key)
         except RuntimeError as error:
-            log("действие невозможно: {}".format(error))
+            log(f"действие невозможно: {error}")
     return last_sale
 
 
@@ -569,9 +567,7 @@ def cmd_run(args):
                 if time.monotonic() >= next_heartbeat:
                     status, answer = machine.heartbeat()
                     log(
-                        "heartbeat    -> {} {} state={}".format(
-                            status, answer, machine.state
-                        )
+                        f"heartbeat    -> {status} {answer} state={machine.state}"
                     )
                     next_heartbeat = time.monotonic() + args.heartbeat
                 wait = max(0.0, next_heartbeat - time.monotonic())

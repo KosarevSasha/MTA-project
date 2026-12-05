@@ -5,7 +5,6 @@ import urllib.parse
 import urllib.request
 
 import pytest
-
 from conftest import ADMIN_PASSWORD, PRODUCTS, new_id, stock
 from virtualmta import MTAState
 

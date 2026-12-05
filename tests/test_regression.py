@@ -58,9 +58,11 @@ def test_def002_database_failure_logs_event_id(monkeypatch, caplog):
         created_at=datetime.now(UTC),
         data={"product_id": "COLA", "quantity": 1},
     )
-    with caplog.at_level(logging.ERROR, logger=events.logger.name):
-        with pytest.raises(HTTPException) as exc:
-            events.process_event(event)
+    with (
+        caplog.at_level(logging.ERROR, logger=events.logger.name),
+        pytest.raises(HTTPException) as exc,
+    ):
+        events.process_event(event)
     assert exc.value.status_code == 503
     assert exc.value.detail == "Database temporarily unavailable"
     records = [r for r in caplog.records if r.name == events.logger.name]
@@ -81,8 +83,10 @@ def test_def004_connection_closes_on_setup_failure(failing_pragma, monkeypatch):
     connection.execute.side_effect = execute
     monkeypatch.setenv("MTA_DB_PATH", ":memory:")
     with patch.object(operational.sqlite3, "connect", return_value=connection) as connect:
-        with pytest.raises(sqlite3.OperationalError, match="simulated PRAGMA failure"):
-            with operational.get_db_connection():
-                pytest.fail("A failed connection must not be yielded")
+        with (
+            pytest.raises(sqlite3.OperationalError, match="simulated PRAGMA failure"),
+            operational.get_db_connection(),
+        ):
+            pytest.fail("A failed connection must not be yielded")
         connect.assert_called_once_with(":memory:", timeout=5)
     connection.close.assert_called_once_with()
