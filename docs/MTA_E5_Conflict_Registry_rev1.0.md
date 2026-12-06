@@ -90,3 +90,16 @@ internal records; access control and safe presentation are future API tasks.
 Offset paging is not a snapshot across requests. Schema 2 required. No change
 to commercial records or device commands. E5.5 acceptance: 220 tests passed
 in 25.66s, Ruff and ty clean on a00187da35e1e6c2d4a630a3e19dd6f89c6a75b6. E5.6 tests pending.
+
+## E5.7a audit remediation F02/F05
+
+Resolution requires explicit expected occurrence count and latest history ID
+from an engineer's previously observed detail snapshot. Both are checked
+under BEGIN IMMEDIATE; mismatches reject the transition without writes.
+Detail and transition results include latest_history_id from the same SQL
+snapshot. Future authenticated UI must pass the observed values, not refresh
+them silently before submitting a resolution. Tests cover stale occurrences,
+new review cycles, and full rollback of reopening on history insert failure.
+F01/F04 remain a separate migration/HTTP package. F03 requires verified wire
+identifier contracts. F06/F07 deferred. E5.6 acceptance: 240 passed in 32.12s,
+30 targeted tests, Ruff and ty clean, on 59db33ce292e25e5adde639b02ba80f19c96c533. No PROD changes.

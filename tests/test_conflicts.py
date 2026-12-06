@@ -173,7 +173,7 @@ def test_review_lifecycle(registry):
     assert conflicts.start_review(cid, " engineer ", "checking")["status"] == "UNDER_REVIEW"
     assert register() == cid
     assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
-    resolved = conflicts.resolve_conflict(cid, "engineer", " corrected ")
+    resolved = _resolve_current(cid, "engineer", " corrected ")
     assert resolved["status"] == "RESOLVED"
     assert resolved["resolved_by"] == "engineer"
     assert resolved["resolution_note"] == "corrected"
@@ -203,7 +203,7 @@ def test_resolution_requires_note(registry, note):
     cid = register()
     conflicts.start_review(cid, "engineer")
     with pytest.raises(ValueError):
-        conflicts.resolve_conflict(cid, "engineer", note)
+        _resolve_current(cid, "engineer", note)
     assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
     assert len(conflicts.get_conflict_history(cid)) == 2
 
@@ -211,13 +211,13 @@ def test_resolution_requires_note(registry, note):
 def test_invalid_transitions(registry):
     cid = register()
     with pytest.raises(conflicts.InvalidConflictTransition):
-        conflicts.resolve_conflict(cid, "engineer", "fixed")
+        _resolve_current(cid, "engineer", "fixed")
     conflicts.start_review(cid, "engineer")
     with pytest.raises(conflicts.InvalidConflictTransition):
         conflicts.start_review(cid, "other")
-    conflicts.resolve_conflict(cid, "engineer", "fixed")
+    _resolve_current(cid, "engineer", "fixed")
     with pytest.raises(conflicts.InvalidConflictTransition):
-        conflicts.resolve_conflict(cid, "other", "again")
+        _resolve_current(cid, "other", "again")
     with pytest.raises(conflicts.InvalidConflictTransition):
         conflicts.start_review(cid, "other")
     assert len(conflicts.get_conflict_history(cid)) == 3
@@ -258,7 +258,7 @@ def test_resolve_commit_failure_rolls_back(registry):
             "BEGIN INSERT INTO review_child VALUES (1); END"
         )
     with pytest.raises(sqlite3.IntegrityError):
-        conflicts.resolve_conflict(cid, "engineer", "fixed")
+        _resolve_current(cid, "engineer", "fixed")
     assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
     assert conflicts.get_conflict(cid)["resolved_at"] is None
     assert len(conflicts.get_conflict_history(cid)) == 2
@@ -288,7 +288,7 @@ def test_review_clock_regression(registry, monkeypatch):
     cid = register()
     monkeypatch.setattr(conflicts, "_now", lambda: "2026-12-06T09:00:00.000000Z")
     conflicts.start_review(cid, "engineer")
-    conflicts.resolve_conflict(cid, "engineer", "fixed")
+    _resolve_current(cid, "engineer", "fixed")
     assert register() == cid
     assert {row["changed_at"] for row in conflicts.get_conflict_history(cid)} == {
         "2026-12-06T10:00:00.000000Z",
@@ -317,3 +317,67 @@ def test_conflict_list_filters_and_pages(registry, monkeypatch):
 def test_invalid_list_filters(registry, filters):
     with pytest.raises(ValueError):
         conflicts.list_conflicts(**filters)
+
+
+def _resolve_current(cid, engineer, note):
+    current = conflicts.get_conflict(cid)
+    return conflicts.resolve_conflict(
+        cid, engineer, note,
+        expected_occurrence_count=current["occurrence_count"],
+        expected_history_id=current["latest_history_id"],
+    )
+
+
+def test_stale_resolution_after_new_occurrence(registry):
+    cid = register()
+    snapshot = conflicts.start_review(cid, "engineer")
+    register()
+    with pytest.raises(conflicts.InvalidConflictTransition, match="refresh"):
+        conflicts.resolve_conflict(
+            cid, "engineer", "fixed",
+            expected_occurrence_count=snapshot["occurrence_count"],
+            expected_history_id=snapshot["latest_history_id"],
+        )
+    assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
+    assert len(conflicts.get_conflict_history(cid)) == 2
+    assert _resolve_current(cid, "engineer", "checked again")["status"] == "RESOLVED"
+
+
+def test_stale_resolution_after_new_review_cycle(registry):
+    cid = register()
+    snapshot = conflicts.start_review(cid, "engineer")
+    _resolve_current(cid, "engineer", "first resolution")
+    register()
+    current = conflicts.start_review(cid, "other")
+    with pytest.raises(conflicts.InvalidConflictTransition, match="refresh"):
+        conflicts.resolve_conflict(
+            cid, "engineer", "stale resolution",
+            expected_occurrence_count=current["occurrence_count"],
+            expected_history_id=snapshot["latest_history_id"],
+        )
+    assert conflicts.get_conflict(cid) == current
+    assert len(conflicts.get_conflict_history(cid)) == 5
+
+
+def test_reopen_history_failure_rolls_back(registry):
+    cid = register()
+    conflicts.start_review(cid, "engineer")
+    before = _resolve_current(cid, "engineer", "fixed")
+    history = conflicts.get_conflict_history(cid)
+    with registry:
+        registry.execute(
+            "CREATE TRIGGER fail_reopen BEFORE INSERT ON event_conflict_history "
+            "BEGIN SELECT RAISE(ABORT, 'simulated reopen failure'); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="simulated reopen failure"):
+        register()
+    assert conflicts.get_conflict(cid) == before
+    assert conflicts.get_conflict_history(cid) == history
+    with registry:
+        registry.execute("DROP TRIGGER fail_reopen")
+    assert register() == cid
+    current = conflicts.get_conflict(cid)
+    assert current["status"] == "OPEN"
+    assert current["occurrence_count"] == before["occurrence_count"] + 1
+    assert current["resolved_at"] is None
+    assert len(conflicts.get_conflict_history(cid)) == len(history) + 1

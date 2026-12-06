@@ -148,7 +148,9 @@ class InvalidConflictTransition(ValueError):
 
 def _find_conflict(conn, conflict_id: int):
     row = conn.execute(
-        "SELECT * FROM event_conflicts WHERE conflict_id=?", (conflict_id,),
+        "SELECT c.*, (SELECT MAX(h.history_id) FROM event_conflict_history h "
+        "WHERE h.conflict_id=c.conflict_id) AS latest_history_id "
+        "FROM event_conflicts c WHERE c.conflict_id=?", (conflict_id,),
     ).fetchone()
     if row is None:
         raise ConflictNotFound("Conflict not found")
@@ -197,7 +199,10 @@ def get_conflict_history(conflict_id: int) -> list[dict]:
         return [dict(row) for row in rows]
 
 
-def _transition(conflict_id: int, engineer: str, comment: str | None, target: str) -> dict:
+def _transition(
+    conflict_id: int, engineer: str, comment: str | None, target: str,
+    *, expected_occurrence_count: int | None = None, expected_history_id: int | None = None,
+) -> dict:
     engineer = engineer.strip()
     if not engineer or engineer.casefold() == "system":
         raise ValueError("Valid engineer identity required")
@@ -211,6 +216,11 @@ def _transition(conflict_id: int, engineer: str, comment: str | None, target: st
         row = _find_conflict(conn, conflict_id)
         if row["status"] != expected:
             raise InvalidConflictTransition("Conflict status changed or transition forbidden")
+        if target == "RESOLVED" and (
+            row["occurrence_count"] != expected_occurrence_count
+            or row["latest_history_id"] != expected_history_id
+        ):
+            raise InvalidConflictTransition("Conflict changed; refresh before resolving")
         latest = conn.execute(
             "SELECT MAX(changed_at) FROM event_conflict_history WHERE conflict_id=?",
             (conflict_id,),
@@ -240,5 +250,16 @@ def start_review(conflict_id: int, engineer: str, comment: str | None = None) ->
     return _transition(conflict_id, engineer, comment, "UNDER_REVIEW")
 
 
-def resolve_conflict(conflict_id: int, engineer: str, note: str) -> dict:
-    return _transition(conflict_id, engineer, note, "RESOLVED")
+def resolve_conflict(
+    conflict_id: int, engineer: str, note: str,
+    *, expected_occurrence_count: int, expected_history_id: int,
+) -> dict:
+    if type(expected_occurrence_count) is not int or expected_occurrence_count < 1:
+        raise ValueError("Invalid expected occurrence count")
+    if type(expected_history_id) is not int or expected_history_id < 1:
+        raise ValueError("Invalid expected history ID")
+    return _transition(
+        conflict_id, engineer, note, "RESOLVED",
+        expected_occurrence_count=expected_occurrence_count,
+        expected_history_id=expected_history_id,
+    )
