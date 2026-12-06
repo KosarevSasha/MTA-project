@@ -11,3 +11,8 @@ Pending: full MT01–MT22 tests; strict calendar validation, receipt insertion r
 chronology across differing timestamp formats, monitor and fault service adaptation.
 Interim SQL fault chronology retains original lexical rule to preserve legacy data;
 semantic chronology is not yet implemented. Schema 7 is not production-ready.
+
+E8.2.3 initial test package: pin legacy service fixtures to schema 6, test full
+packaged migration through 7, startup refusal, historical data and counters,
+unknown sale/fault times, E7 guards and injected backfill failure rollback.
+Additional MT coverage and audit remain pending. No runtime service changes.

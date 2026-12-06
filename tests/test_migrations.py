@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+from schema_fixtures import migrate_to_six
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
@@ -708,10 +709,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4, 5, 6]
-    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6]
+    assert plan(historical) == [2, 3, 4, 5, 6, 7]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7]
     assert inspect(backup) == 1
-    assert inspect(historical) == 6
+    assert inspect(historical) == 7
     with closing(sqlite3.connect(historical)) as conn:
         assert not differences(conn, before)
         after = capture(conn)
@@ -726,7 +727,7 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
 @pytest.fixture
 def conflict_db(historical, tmp_path):
     apply_baseline(historical, tmp_path / "baseline.db")
-    apply_pending(historical, tmp_path / "before-v2.db")
+    migrate_to_six(historical, tmp_path / "before-v2.db")
     with closing(sqlite3.connect(historical)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         with conn:
@@ -809,7 +810,7 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
             conn.execute("DELETE FROM sales")
         before = capture(conn)
     apply_baseline(historical, tmp_path / "baseline.db")
-    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4, 5, 6]
+    assert migrate_to_six(historical, tmp_path / "before.db") == [2, 3, 4, 5, 6]
     assert inspect(historical) == 6
     with closing(sqlite3.connect(historical)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -832,7 +833,7 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
 @pytest.fixture
 def sequence_db(historical, tmp_path):
     apply_baseline(historical, tmp_path / "baseline.db")
-    apply_pending(historical, tmp_path / "before.db")
+    migrate_to_six(historical, tmp_path / "before.db")
     assert inspect(historical) == 6
     with closing(sqlite3.connect(historical)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -974,8 +975,9 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
     root = tmp_path / "schema5_resources"
     shutil.copytree(RESOURCE_ROOT, root)
     directory = root / "migrations" / "operational"
-    for script in directory.glob("006_*.sql"):
-        script.unlink()
+    for version in ("006", "007"):
+        for script in directory.glob(f"{version}_*.sql"):
+            script.unlink()
     apply_baseline(historical, tmp_path / "baseline.db", root=root)
     assert apply_pending(historical, tmp_path / "before5.db", root=root) == [2, 3, 4, 5]
     assert inspect(historical) == 5
@@ -1005,14 +1007,14 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
     before = snapshot(historical)
     backup = tmp_path / "before6.db"
     if status == "VALID":
-        assert apply_pending(historical, backup) == [6]
+        assert migrate_to_six(historical, backup) == [6]
         assert inspect(historical) == 6
         after = snapshot(historical)
         assert after.pop("schema_migrations")[:-1] == before["schema_migrations"]
         assert after == {key: value for key, value in before.items() if key != "schema_migrations"}
     else:
         with pytest.raises(MigrationError, match="Gap status contradicts event history"):
-            apply_pending(historical, backup)
+            migrate_to_six(historical, backup)
         assert inspect(historical) == 5
         assert snapshot(historical) == before
         with closing(sqlite3.connect(historical)) as conn:
@@ -1021,3 +1023,113 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
             ).fetchone() == (0,)
     assert inspect(backup) == 5
     assert snapshot(backup) == before
+
+
+@pytest.fixture
+def time_db(historical, tmp_path):
+    apply_baseline(historical, tmp_path / "baseline.db")
+    migrate_to_six(historical, tmp_path / "before6.db")
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        _insert_sequence(conn, 1)
+        _insert_sequence(conn, 10)
+        _insert_gap(conn)
+        conn.execute("UPDATE sqlite_sequence SET seq=100 WHERE name='sales'")
+        conn.execute("UPDATE sqlite_sequence SET seq=200 WHERE name='device_errors'")
+    return historical
+
+
+def test_e82_preserve_time_history(time_db, tmp_path):
+    from mta_project.maintenance.integrity import capture, differences
+
+    with closing(sqlite3.connect(time_db)) as conn:
+        before = capture(conn)
+        counters = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
+    backup = tmp_path / "before7.db"
+    assert apply_pending(time_db, backup) == [7]
+    assert inspect(time_db) == 7
+    assert inspect(backup) == 6
+    with closing(sqlite3.connect(time_db)) as conn:
+        assert not differences(conn, before)
+        assert conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall() == counters
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE device_time IS NOT created_at").fetchone() == (0,)
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE received_at IS NOT NULL").fetchone() == (0,)
+        assert conn.execute("SELECT DISTINCT updated_at FROM inventory").fetchall() == [(None,)]
+        assert conn.execute("SELECT status FROM device_errors").fetchall() == [("ACTIVE",)]
+    with closing(sqlite3.connect(backup)) as conn:
+        assert capture(conn) == before
+    assert apply_pending(time_db, tmp_path / "unused.db") == []
+
+
+@pytest.mark.parametrize("occurred", [None, "2026-12-06T08:00:00Z"])
+@pytest.mark.parametrize("cleared", [None, "2026-12-06T09:00:00Z"])
+def test_e82_unknown_fault_times(time_db, tmp_path, occurred, cleared):
+    apply_pending(time_db, tmp_path / "before7.db")
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        _insert_sequence(conn, 11, event_type="ERROR_SET", created_at=occurred, device_time=occurred)
+        _insert_sequence(conn, 12, event_type="ERROR_CLEAR", created_at=cleared, device_time=cleared)
+        conn.execute(
+            "INSERT INTO device_errors (device_id,error_code,occurred_at,cleared_at,set_event_id,clear_event_id,status) "
+            "VALUES ('MTA-001','NEW',?,?,'MTA-001-E0000000011','MTA-001-E0000000012','CLEARED')",
+            (occurred, cleared),
+        )
+        _insert_sequence(conn, 13, event_type="ERROR_SET", created_at=None, device_time=None)
+        conn.execute(
+            "INSERT INTO device_errors (device_id,error_code,set_event_id) "
+            "VALUES ('MTA-001','NEW','MTA-001-E0000000013')"
+        )
+        assert conn.execute("SELECT status FROM device_errors WHERE error_code='NEW' ORDER BY error_id").fetchall() == [
+            ("CLEARED",), ("ACTIVE",),
+        ]
+
+
+def test_e82_unknown_sale(time_db, tmp_path):
+    apply_pending(time_db, tmp_path / "before7.db")
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        _insert_sequence(conn, 11, event_type="SALE", created_at=None, device_time=None, session_id="NEW")
+        conn.execute(
+            "INSERT INTO sales (session_id,device_id,product_id,price,payment,dispense,event_id) "
+            "VALUES ('NEW','MTA-001','COLA',100,'SUCCESS','SUCCESS','MTA-001-E0000000011')"
+        )
+        assert conn.execute("SELECT sold_at FROM sales WHERE session_id='NEW'").fetchone() == (None,)
+        assert conn.execute("SELECT SUM(price) FROM sales").fetchone() == (400,)
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE events SET received_at='changed' WHERE api_version=2",
+    "DELETE FROM events WHERE api_version=2",
+    "INSERT OR REPLACE INTO events SELECT * FROM events WHERE event_seq=10",
+    "UPDATE event_sequence_gaps SET seq_from=3",
+    "DELETE FROM event_sequence_gaps",
+    "UPDATE event_sequence_gaps SET status='RECOVERED',closed_at='2026-12-06T09:00:00Z'",
+    "UPDATE device_errors SET status='CLEARED'",
+    "UPDATE device_errors SET cleared_at='2026-12-06T09:00:00Z'",
+])
+def test_e82_guards(time_db, tmp_path, sql):
+    apply_pending(time_db, tmp_path / "before7.db")
+    with closing(sqlite3.connect(time_db)) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        with pytest.raises(sqlite3.IntegrityError), conn:
+            conn.execute(sql)
+
+
+def test_e82_backfill_failure_rolls_back(time_db, tmp_path, monkeypatch):
+    from mta_project.maintenance import migrations
+    from mta_project.maintenance.integrity import capture
+
+    with closing(sqlite3.connect(time_db)) as conn:
+        before = capture(conn)
+
+    def fail(conn):
+        raise MigrationError("Injected time backfill failure")
+
+    monkeypatch.setattr(migrations, "_validate_time_backfill", fail)
+    backup = tmp_path / "before7.db"
+    with pytest.raises(MigrationError, match="Injected time backfill failure"):
+        apply_pending(time_db, backup)
+    assert inspect(time_db) == inspect(backup) == 6
+    for path in (time_db, backup):
+        with closing(sqlite3.connect(path)) as conn:
+            assert capture(conn) == before

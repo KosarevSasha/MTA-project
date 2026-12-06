@@ -12,9 +12,10 @@ import uuid
 from pathlib import Path
 
 import pytest
+from schema_fixtures import migrate_to_six
 from virtualmta import VirtualMTA
 
-from mta_project.maintenance.migrations import apply_baseline, apply_pending
+from mta_project.maintenance.migrations import apply_baseline
 
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCTS = {"COLA": 150, "WATER": 80, "CHIPS": 120}
@@ -54,7 +55,7 @@ def db_path(tmp_path_factory) -> Path:
     finally:
         conn.close()
     apply_baseline(path, path.with_name("baseline-backup.db"))
-    apply_pending(path, path.with_name("schema1-backup.db"))
+    migrate_to_six(path, path.with_name("schema1-backup.db"))
     return path
 
 

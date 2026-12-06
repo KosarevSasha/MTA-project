@@ -10,11 +10,12 @@ from threading import Barrier
 import pytest
 from fastapi import HTTPException
 
+from schema_fixtures import migrate_to_six
+
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     apply_baseline,
-    apply_pending,
 )
 from mta_project.models import DeviceEvent
 from mta_project.services import conflicts
@@ -53,7 +54,7 @@ def sequence_conn(tmp_path):
             "VALUES ('MTA-001-E0000000001', 'MTA-001', 'LOAD', '2026-12-06T08:00:00Z', '{}')"
         )
     apply_baseline(path, tmp_path / "baseline.db")
-    apply_pending(path, tmp_path / "before.db")
+    migrate_to_six(path, tmp_path / "before.db")
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         yield conn

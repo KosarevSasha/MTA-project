@@ -8,11 +8,12 @@ from threading import Barrier
 
 import pytest
 
+from schema_fixtures import migrate_to_six
+
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     apply_baseline,
-    apply_pending,
 )
 from mta_project.services import conflicts
 from mta_project.services.event_normalizer import canonical_v1
@@ -39,7 +40,7 @@ def registry(tmp_path, monkeypatch):
             "'2026-12-06T00:00:00Z','{\"product_id\":\"COLA\",\"quantity\":10}')"
         )
     apply_baseline(path, tmp_path / "base.db")
-    apply_pending(path, tmp_path / "before-v2.db")
+    migrate_to_six(path, tmp_path / "before-v2.db")
     monkeypatch.setenv("MTA_DB_PATH", str(path))
     with closing(sqlite3.connect(path)) as conn:
         yield conn
