@@ -936,3 +936,33 @@ def test_sequence_gap_preservation(sequence_db):
     assert sequence_db.execute(
         "SELECT seq_from, seq_to, status FROM event_sequence_gaps"
     ).fetchall() == [(2, 9, "OPEN")]
+
+
+def test_sequence_add_column_check_authorizer():
+    from mta_project.maintenance.migrations import _execute_script
+
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.execute("CREATE TABLE events (event_id TEXT PRIMARY KEY)")
+        conn.execute("INSERT INTO events VALUES ('legacy')")
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("BEGIN IMMEDIATE")
+        _execute_script(
+            conn,
+            "ALTER TABLE events ADD COLUMN api_version INTEGER NOT NULL DEFAULT 1 "
+            "CHECK (api_version IN (1, 2));",
+        )
+        assert conn.in_transaction
+        assert conn.execute("SELECT api_version FROM events").fetchone() == (1,)
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            _execute_script(conn, "PRAGMA foreign_keys = OFF;")
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            _execute_script(conn, "PRAGMA writable_schema = ON;")
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            _execute_script(conn, "COMMIT;")
+        assert conn.in_transaction
+        conn.rollback()
+        assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
+        assert conn.execute("PRAGMA writable_schema").fetchone() == (0,)
+        assert conn.execute("SELECT * FROM events").fetchall() == [("legacy",)]
+        assert [row[1] for row in conn.execute("PRAGMA table_info(events)")] == ["event_id"]

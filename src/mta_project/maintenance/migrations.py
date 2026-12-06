@@ -148,9 +148,15 @@ def discover(root: Path = RESOURCE_ROOT) -> list[Migration]:
 def _authorize(action, arg1, arg2, database, trigger):
     # Scripts are trusted repository assets, but cannot end the transaction,
     # alter connection settings, attach databases or write the migration ledger.
+    # SQLite checks existing rows internally when ADD COLUMN has a CHECK.
+    # This read-only pragma is safe; all other pragmas remain prohibited.
+    if action == sqlite3.SQLITE_PRAGMA:
+        if arg1 == "quick_check" and arg2 == "events" and database == "main":
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
     if action in (
         sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT,
-        sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_PRAGMA,
+        sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH,
     ):
         return sqlite3.SQLITE_DENY
     if any(

@@ -23,3 +23,13 @@ before rejection must be explicitly tested in E7.5.
 Tests preserve existing columns via integrity.differences, not equality of
 snapshots with newly added columns. No changes to migrations 001–004.
 No PROD changes. DEV execution pending.
+
+### Migration authorizer correction
+
+DEV sequence fixture failed during migration 005 with SQLite not authorized
+(25 setup errors, two tests passed). ADD COLUMN CHECK invokes internal
+PRAGMA main.quick_check(events), reproduced on a disposable SQLite database.
+Permit only that read-only pragma; other PRAGMAs and transaction control
+remain denied. SQL migration files unchanged. Add regression verifying the
+ALTER succeeds inside the transaction, unsafe pragmas and COMMIT fail, and
+rollback restores original schema and data. Expected full regression 347.
