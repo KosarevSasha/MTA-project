@@ -14,6 +14,7 @@ def get_db_path():
 
 logger = logging.getLogger(__name__)
 _guard_lock = RLock()
+_wal_setup_lock = RLock()
 _identity: tuple[Path, int, int] | None = None
 _guard_active = False
 _blocked = False
@@ -74,7 +75,12 @@ def get_db_connection():
         check_identity()
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute("PRAGMA journal_mode = WAL")
+        # Serialize the initial persistent journal-mode transition within this process.
+        # Never hold this lock for a commercial or registry transaction.
+        with _wal_setup_lock:
+            mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+            if mode.lower() != "wal":
+                raise sqlite3.OperationalError("Unable to enable WAL journal mode")
         with conn:
             yield conn
             check_identity()

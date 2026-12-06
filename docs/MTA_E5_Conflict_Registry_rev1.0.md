@@ -38,3 +38,12 @@ serializes registry updates, with the existing storage context committing before
 return. Registration and initial/reopen history share one transaction. Clock
 regression cannot lower last_seen_at. Status management API, commit-failure
 injection, authentication and HTTP integration remain subsequent steps.
+
+### Concurrent connection setup
+
+Windows DEV regression exposed SQLITE_BUSY during concurrent PRAGMA journal_mode=WAL,
+before BEGIN IMMEDIATE. Serialize WAL setup within the server process, verify the
+returned mode, and release the setup lock before yielding the connection. Keep
+SQLite transaction locking and existing timeout unchanged. The concurrency test
+now synchronizes four workers with a bounded barrier. This is not a cross-process
+lock; the existing single-server/maintenance-lock deployment restriction remains.

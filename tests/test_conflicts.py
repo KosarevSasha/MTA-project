@@ -4,6 +4,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
+from threading import Barrier
 
 import pytest
 
@@ -65,8 +66,15 @@ def test_hash_collision(registry, monkeypatch):
 
 
 def test_concurrent_registration(registry):
+    # Exercise simultaneous first opens, not only already initialized WAL connections.
+    barrier = Barrier(4, timeout=10)
+
+    def concurrent_register(_):
+        barrier.wait()
+        return register()
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        ids = list(pool.map(lambda _: register(), range(8)))
+        ids = list(pool.map(concurrent_register, range(8)))
     assert len(set(ids)) == 1
     assert registry.execute("SELECT occurrence_count FROM event_conflicts").fetchone()[0] == 8
     assert registry.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone()[0] == 1
