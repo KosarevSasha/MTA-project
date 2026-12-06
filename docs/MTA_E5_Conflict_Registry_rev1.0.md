@@ -21,3 +21,20 @@ Direct manual changes are not a supported workflow. SYSTEM reserved.
 UNCOMPARABLE remains 503 pending policy. Payload redaction and full identity
 comparison must be reconciled without storing sensitive payment/auth data.
 No PROD authorization; E3 deployment conditions remain.
+
+## E5.3–E5.4 registration service
+
+Trusted canonical v1 inputs only. Allowlist envelope and typed commercial data
+fields; unknown extensions/free-form details are omitted, with redacted=true.
+No raw request or authorization headers are stored. Identifiers and error codes
+are assumed to contain contract values, not secrets; firmware review required.
+Exact grouping is permitted only for complete allowlisted payloads. Redacted
+payloads deliberately create separate records even for identical retries: exact
+identity cannot be established from the persisted projection. This conservative
+exception to grouping is a proposed privacy tradeoff for review before E5.5.
+Hash is over the canonical safe identity tuple, not omitted secrets. Nonunique
+hash index plus exact SQL comparison handles collisions. BEGIN IMMEDIATE
+serializes registry updates, with the existing storage context committing before
+return. Registration and initial/reopen history share one transaction. Clock
+regression cannot lower last_seen_at. Status management API, commit-failure
+injection, authentication and HTTP integration remain subsequent steps.
