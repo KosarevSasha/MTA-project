@@ -47,3 +47,12 @@ returned mode, and release the setup lock before yielding the connection. Keep
 SQLite transaction locking and existing timeout unchanged. The concurrency test
 now synchronizes four workers with a bounded barrier. This is not a cross-process
 lock; the existing single-server/maintenance-lock deployment restriction remains.
+
+## C9 — approved 06.12.2026
+
+Variant B: conflicts with redacted payloads are always registered separately,
+even on identical retries. Confidentiality and exact identity take priority over
+registry size. Registry growth monitoring is a future task. E5.3–E5.4 DEV
+acceptance: commit c8df92f57fc909abd4ec559c21482e71ccbc4d21, 214 tests passed in 25.18s, Ruff and ty clean;
+10 independent concurrent tests passed (80 registrations, no lost counts).
+Windows DEV only; no PROD authorization. E5.5 remains pending.
