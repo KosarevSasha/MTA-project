@@ -340,8 +340,10 @@ def _validate_time_backfill(conn: sqlite3.Connection):
         "SELECT 1 FROM events WHERE device_time IS NOT created_at OR received_at IS NOT NULL",
         "SELECT 1 FROM sales WHERE received_at IS NOT NULL",
         "SELECT 1 FROM inventory WHERE updated_at IS NOT NULL",
-        "SELECT 1 FROM device_errors WHERE status IS NOT CASE WHEN clear_event_id IS NULL "
-        "THEN 'ACTIVE' ELSE 'CLEARED' END",
+        (
+            "SELECT 1 FROM device_errors WHERE status IS NOT CASE WHEN clear_event_id IS NULL "
+            "THEN 'ACTIVE' ELSE 'CLEARED' END"
+        ),
     )
     for query in checks:
         if conn.execute(query + " LIMIT 1").fetchone() is not None:
