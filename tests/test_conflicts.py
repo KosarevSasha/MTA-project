@@ -8,7 +8,12 @@ from threading import Barrier
 
 import pytest
 
-from mta_project.maintenance.migrations import BASELINE_FILES, ROOT, apply_baseline, apply_pending
+from mta_project.maintenance.migrations import (
+    BASELINE_FILES,
+    ROOT,
+    apply_baseline,
+    apply_pending,
+)
 from mta_project.services import conflicts
 from mta_project.services.event_normalizer import canonical_v1
 

@@ -2,7 +2,11 @@
 
 from datetime import UTC, datetime
 
-from mta_project.services.event_normalizer import canonical_json, fingerprint, parse_json
+from mta_project.services.event_normalizer import (
+    canonical_json,
+    fingerprint,
+    parse_json,
+)
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
 
@@ -20,7 +24,7 @@ _DATA_FIELDS = {
 def _safe_payload(payload: str) -> tuple[str, bool]:
     event = parse_json(payload)
     if not isinstance(event, dict) or not isinstance(event.get("data"), dict):
-        raise ValueError("Invalid canonical event")
+        raise TypeError("Invalid canonical event")
     if canonical_json(event) != payload:
         raise ValueError("Expected canonical event")
     if event.get("api_version") != 1 or event.get("event_type") not in _DATA_FIELDS:
