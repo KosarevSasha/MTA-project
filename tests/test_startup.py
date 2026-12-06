@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException, Request
-
 from schema_fixtures import migrate_to_six
 
 from mta_project.api.v1 import require_operational_schema

@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from threading import Barrier
 
 import pytest
-
 from schema_fixtures import migrate_to_six
 
 from mta_project.maintenance.migrations import (

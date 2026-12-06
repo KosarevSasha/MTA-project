@@ -9,7 +9,6 @@ from threading import Barrier
 
 import pytest
 from fastapi import HTTPException
-
 from schema_fixtures import migrate_to_six
 
 from mta_project.maintenance.migrations import (
