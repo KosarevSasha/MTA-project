@@ -8,13 +8,22 @@ from contextlib import closing
 from fastapi import HTTPException
 
 from mta_project.models import DeviceEvent
-from mta_project.services.event_normalizer import Comparison, canonical_v1, compare_v1
+from mta_project.services.conflicts import register_conflict
+from mta_project.services.event_normalizer import canonical_stored_v1, canonical_v1
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
 from mta_project.validation import bad_request, validate_event
 
 logger = logging.getLogger("mta_project.mta_server")
+
+
+class EventIDConflict(Exception):
+    """Carry the canonical original out of the rolled-back transaction."""
+
+    def __init__(self, original: str):
+        super().__init__("Event ID conflict")
+        self.original = original
 
 
 def process_event(event: DeviceEvent):
@@ -58,11 +67,15 @@ def process_event(event: DeviceEvent):
                     "SELECT event_id, device_id, event_type, session_id, created_at, data "
                     "FROM events WHERE event_id = ?", (event.event_id,),
                 ).fetchone()
-                result = Comparison.UNCOMPARABLE if stored is None else compare_v1(incoming, stored)
-                if result != Comparison.IDENTICAL:
-                    logger.warning("Event comparison refused: %s (%s)", event.event_id, result)
-                    # E5 will persist conflicts before returning HTTP 409.
+                try:
+                    if stored is None:
+                        raise ValueError("Missing original event")
+                    original = canonical_stored_v1(stored)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    logger.warning("Event comparison unavailable: %s", event.event_id)
                     raise HTTPException(503, "Event cannot be acknowledged")
+                if incoming != original:
+                    raise EventIDConflict(original)
                 return {
                     "status": "already_accepted",
                     "event_id": event.event_id,
@@ -163,6 +176,16 @@ def process_event(event: DeviceEvent):
             "status": "accepted",
             "event_id": event.event_id,
         }
+
+    except EventIDConflict as conflict:
+        # The commercial context has already rolled back and closed.
+        try:
+            register_conflict("EVENT_ID_CONFLICT", conflict.original, incoming)
+        except (sqlite3.Error, ValueError, TypeError, OverflowError, RecursionError):
+            logger.error("Conflict registration failed: %s", event.event_id)
+            raise HTTPException(503, "Event cannot be acknowledged")
+        # No original data or foreign device identifiers in the response.
+        raise HTTPException(409, "Event ID conflict")
 
     except ValueError as error:
         raise bad_request(event.event_id, str(error))

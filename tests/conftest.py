@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from virtualmta import VirtualMTA
 
+from mta_project.maintenance.migrations import apply_baseline, apply_pending
+
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCTS = {"COLA": 150, "WATER": 80, "CHIPS": 120}
 ADMIN_PASSWORD = "test-admin-password"
@@ -51,6 +53,8 @@ def db_path(tmp_path_factory) -> Path:
         conn.commit()
     finally:
         conn.close()
+    apply_baseline(path, path.with_name("baseline-backup.db"))
+    apply_pending(path, path.with_name("schema1-backup.db"))
     return path
 
 

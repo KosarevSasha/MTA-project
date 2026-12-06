@@ -56,3 +56,19 @@ registry size. Registry growth monitoring is a future task. E5.3–E5.4 DEV
 acceptance: commit c8df92f57fc909abd4ec559c21482e71ccbc4d21, 214 tests passed in 25.18s, Ruff and ty clean;
 10 independent concurrent tests passed (80 registrations, no lost counts).
 Windows DEV only; no PROD authorization. E5.5 remains pending.
+
+## E5.5 — HTTP integration
+
+The event handler exits and rolls back its commercial transaction before calling
+Conflict Service. Confirmed EVENT_ID_CONFLICT only: HTTP 409 with generic v1
+body {"detail":"Event ID conflict"} after registry commit and context exit;
+no original payload or foreign device ID disclosed. Registry failure or
+UNCOMPARABLE yields 503. Successful v1 responses remain unchanged. The verified
+legacy schemas 0/1 remain usable for existing v1 accounting but conflict
+registration is unavailable and returns 503; schema 2 required for E5 behavior.
+This transitional compatibility choice and v1 error format require release
+review against firmware and original API contract. HTTP test fixture now uses
+explicit migration to schema 2. Injected deferred FK failure exercises actual
+SQLite COMMIT refusal, alongside registry/history insert failures. Test-only
+DDL is removed after each failure scenario. Session/sequence conflicts remain
+E6/E7. No production deployment.

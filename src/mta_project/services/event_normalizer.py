@@ -95,16 +95,20 @@ def fingerprint(payload: str) -> str:
     return hashlib.sha256(payload.encode("ascii")).hexdigest()
 
 
+def canonical_stored_v1(stored) -> str:
+    validate_time_text(stored["created_at"])
+    return canonical_v1(
+        stored["event_id"], stored["device_id"], stored["event_type"],
+        stored["session_id"], datetime.fromisoformat(stored["created_at"]),
+        json.loads(stored["data"], object_pairs_hook=_unique_object,
+                   parse_constant=_reject_constant, parse_float=_checked_float),
+    )
+
+
 def compare_v1(incoming: str, stored) -> Comparison:
     """Compare the parsed v1 contract against the immutable SQLite row."""
     try:
-        validate_time_text(stored["created_at"])
-        original = canonical_v1(
-            stored["event_id"], stored["device_id"], stored["event_type"],
-            stored["session_id"], datetime.fromisoformat(stored["created_at"]),
-            json.loads(stored["data"], object_pairs_hook=_unique_object,
-                       parse_constant=_reject_constant, parse_float=_checked_float),
-        )
+        original = canonical_stored_v1(stored)
     except (ValueError, TypeError, OverflowError, RecursionError):
         return Comparison.UNCOMPARABLE
     return Comparison.IDENTICAL if incoming == original else Comparison.CONFLICT

@@ -28,8 +28,8 @@ def test_conflicting_load_is_not_acknowledged(mta, db, change):
     else:
         other["data"]["extra"] = True
     status, answer = send(mta, other)
-    assert status == 503
-    assert "status" not in answer
+    assert status == 409
+    assert answer == {"detail": "Event ID conflict"}
     assert stock(db, mta.device_id, "COLA") == 3
     assert tuple(db.execute("SELECT * FROM events WHERE event_id=?", (body["event_id"],)).fetchone()) == before
     assert send(mta, body)[1]["status"] == "already_accepted"
@@ -86,7 +86,7 @@ def test_conflicting_sale_preserves_revenue_and_stock(stocked, db):
     before = tuple(db.execute("SELECT * FROM sales WHERE event_id=?", (body["event_id"],)).fetchone())
     other = {**body, "data": {**body["data"], "price": body["data"]["price"] + 1}}
     status, answer = send(stocked, other)
-    assert status == 503
+    assert status == 409
     assert "status" not in answer
     assert stock(db, stocked.device_id, "COLA") == 4
     assert tuple(db.execute("SELECT * FROM sales WHERE event_id=?", (body["event_id"],)).fetchone()) == before
@@ -100,7 +100,7 @@ def test_concurrent_conflicting_load(mta, db):
                 for qty in (3, 5)]
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda item: send(mta, item), requests))
-    assert sorted(status for status, _ in results) == [200, 503]
+    assert sorted(status for status, _ in results) == [200, 409]
     winner_quantity = next(qty for qty, result in zip((3, 5), results, strict=True) if result[0] == 200)
     assert stock(db, mta.device_id, "COLA") == winner_quantity
     assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (body["event_id"],)).fetchone()[0] == 1
@@ -118,7 +118,7 @@ def test_cross_device_event_id_conflict(mta, db, server_url, device_key):
     other = VirtualMTA(server_url, other_id, device_key)
     before = stock(db, other_id, "COLA")
     status, answer = send(other, {**body, "device_id": other_id})
-    assert status == 503
+    assert status == 409
     assert "status" not in answer
     assert stock(db, other_id, "COLA") == before
     assert stock(db, mta.device_id, "COLA") == 3
@@ -135,3 +135,58 @@ def test_uncomparable_stored_event_refuses_ack(mta, db):
     assert status == 503
     assert "status" not in answer
     assert stock(db, mta.device_id, "COLA") == 3
+
+
+def test_http_conflict_grouped_after_commit(mta, db):
+    body, status, _ = mta.load("COLA", 3)
+    assert status == 200
+    other = {**body, "data": {**body["data"], "quantity": 4}}
+    for count in (1, 2):
+        assert send(mta, other) == (409, {"detail": "Event ID conflict"})
+        row = db.execute(
+            "SELECT conflict_id, occurrence_count, status FROM event_conflicts WHERE event_id=?",
+            (body["event_id"],),
+        ).fetchone()
+        assert tuple(row)[1:] == (count, "OPEN")
+        assert db.execute(
+            "SELECT COUNT(*) FROM event_conflict_history WHERE conflict_id=?", (row[0],),
+        ).fetchone()[0] == 1
+    assert stock(db, mta.device_id, "COLA") == 3
+
+
+@pytest.mark.parametrize("failure", ["registry", "history", "commit"])
+def test_http_conflict_failure_and_retry(mta, db, failure):
+    body, status, _ = mta.load("COLA", 3)
+    assert status == 200
+    other = {**body, "data": {**body["data"], "quantity": 4}}
+    table = "event_conflict_history" if failure == "history" else "event_conflicts"
+    with db:
+        if failure == "commit":
+            db.execute("CREATE TABLE e5_test_parent (id INTEGER PRIMARY KEY)")
+            db.execute(
+                "CREATE TABLE e5_test_child (id INTEGER REFERENCES e5_test_parent(id) "
+                "DEFERRABLE INITIALLY DEFERRED)"
+            )
+            action = "INSERT INTO e5_test_child VALUES (1);"
+        else:
+            action = "SELECT RAISE(ABORT, 'simulated conflict write failure');"
+        db.execute(f"CREATE TRIGGER e5_test_failure AFTER INSERT ON {table} BEGIN {action} END")
+    try:
+        assert send(mta, other) == (503, {"detail": "Event cannot be acknowledged"})
+        assert db.execute(
+            "SELECT COUNT(*) FROM event_conflicts WHERE event_id=?", (body["event_id"],),
+        ).fetchone()[0] == 0
+        assert stock(db, mta.device_id, "COLA") == 3
+        if failure == "commit":
+            assert db.execute("SELECT COUNT(*) FROM e5_test_child").fetchone()[0] == 0
+    finally:
+        with db:
+            db.execute("DROP TRIGGER e5_test_failure")
+            if failure == "commit":
+                db.execute("DROP TABLE e5_test_child")
+                db.execute("DROP TABLE e5_test_parent")
+    assert send(mta, other) == (409, {"detail": "Event ID conflict"})
+    assert stock(db, mta.device_id, "COLA") == 3
+    assert db.execute(
+        "SELECT occurrence_count FROM event_conflicts WHERE event_id=?", (body["event_id"],),
+    ).fetchone()[0] == 1

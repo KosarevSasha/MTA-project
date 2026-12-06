@@ -85,6 +85,9 @@ def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
     digest = fingerprint(canonical_json(identity))
     with get_db_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+        if version != 2:
+            raise sqlite3.OperationalError("Conflict registry requires schema 2")
         now = _now()
         existing = None
         if original_complete and incoming_complete:
