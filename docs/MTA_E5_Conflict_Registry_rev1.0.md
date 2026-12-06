@@ -103,3 +103,13 @@ new review cycles, and full rollback of reopening on history insert failure.
 F01/F04 remain a separate migration/HTTP package. F03 requires verified wire
 identifier contracts. F06/F07 deferred. E5.6 acceptance: 240 passed in 32.12s,
 30 targeted tests, Ruff and ty clean, on 59db33ce292e25e5adde639b02ba80f19c96c533. No PROD changes.
+
+## E5.7b F01/F04
+
+Migration 003 adds a BEFORE INSERT guard against replacement of existing history IDs,
+including with recursive_triggers disabled. Migration 002 remains immutable.
+Versions 2 and 3 retain registry functionality for transitional DEV compatibility;
+version 3 required for final hardened deployment. The guard protects ordinary DML,
+not privileged schema changes. HTTP compatibility tests cover versions 0–3.
+E5.7a accepted: 243 tests in 28.57s; 33 targeted in 3.71s; Ruff and ty clean.
+F03 remains open pending firmware contract verification. No PROD changes.

@@ -222,13 +222,13 @@ def _server(path, log_path):
                 proc.wait()
 
 
-def _send_load(url, event_id="E3-5-LOAD"):
+def _send_load(url, event_id="E3-5-LOAD", quantity=2):
     body = {
         "device_id": "MTA-001",
         "event_id": event_id,
         "event_type": "LOAD",
         "created_at": "2026-12-05T10:00:00Z",
-        "data": {"product_id": "COLA", "quantity": 2},
+        "data": {"product_id": "COLA", "quantity": quantity},
     }
     request = urllib.request.Request(
         url + "/api/v1/device/events", data=json.dumps(body).encode(),
@@ -403,3 +403,55 @@ def test_post_commit_cleanup_failure_preserves_commit(lab, tmp_path, monkeypatch
     assert report.backup_verified
     assert migrations.inspect(path, root=root) == 2
     assert migrations.inspect(backup, root=root) == 1
+
+
+@pytest.mark.parametrize("version", [0, 1, 2, 3])
+def test_http_conflict_schema_compatibility(tmp_path, version):
+    path = tmp_path / "compat.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for name in migrations.BASELINE_FILES:
+            conn.executescript((migrations.ROOT / name).read_text(encoding="utf-8"))
+        conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-001')")
+        conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
+        conn.execute("INSERT INTO inventory VALUES ('MTA-001', 'COLA', 7)")
+    if version >= 1:
+        migrations.apply_baseline(path, tmp_path / "baseline.db")
+    if version >= 2:
+        root = tmp_path / "scripts"
+        directory = root / "migrations" / "operational"
+        directory.mkdir(parents=True)
+        for name in migrations.BASELINE_FILES:
+            shutil.copyfile(migrations.RESOURCE_ROOT / name, root / name)
+        packaged = migrations.RESOURCE_ROOT / "migrations" / "operational"
+        for script in packaged.glob("*.sql"):
+            if int(script.name[:3]) <= version:
+                shutil.copyfile(script, directory / script.name)
+        assert migrations.apply_pending(path, tmp_path / "before.db", root=root) == list(
+            range(2, version + 1)
+        )
+    assert migrations.inspect(path) == version
+    with _server(path, tmp_path / "compat.log") as url:
+        status, body = _send_load(url)
+        assert status == 200
+        assert body["status"] == "accepted"
+        status, body = _send_load(url)
+        assert status == 200
+        assert body["status"] == "already_accepted"
+        status, body = _send_load(url, quantity=3)
+        if version < 2:
+            assert status == 503
+            assert body == {"detail": "Event cannot be acknowledged"}
+        else:
+            assert status == 409
+            assert body == {"detail": "Event ID conflict"}
+    assert migrations.inspect(path) == version
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT quantity FROM inventory").fetchone() == (9,)
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+        if version >= 2:
+            assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (1,)
+            assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (1,)
+        else:
+            assert conn.execute(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE name='event_conflicts'"
+            ).fetchone() == (0,)

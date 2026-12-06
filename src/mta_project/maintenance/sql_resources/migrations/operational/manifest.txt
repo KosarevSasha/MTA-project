@@ -1,2 +1,4 @@
 002_event_conflicts.schema.sql
 002_event_conflicts.sql
+003_conflict_history_guard.schema.sql
+003_conflict_history_guard.sql

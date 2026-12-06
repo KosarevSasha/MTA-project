@@ -707,10 +707,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2]
-    assert apply_pending(historical, backup) == [2]
+    assert plan(historical) == [2, 3]
+    assert apply_pending(historical, backup) == [2, 3]
     assert inspect(backup) == 1
-    assert inspect(historical) == 2
+    assert inspect(historical) == 3
     with closing(sqlite3.connect(historical)) as conn:
         after = capture(conn)
         assert {name: after[name] for name in before} == before
@@ -775,3 +775,22 @@ def test_conflict_schema_allows_unaccepted_id_and_hash_collision(conflict_db):
             "first_seen_at, last_seen_at FROM event_conflicts WHERE conflict_id=1"
         )
     assert conflict_db.execute("SELECT COUNT(*) FROM event_conflicts").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("recursive", [0, 1])
+def test_conflict_history_replacement_refused(conflict_db, recursive):
+    conflict_db.execute(f"PRAGMA recursive_triggers = {recursive}")
+    before = conflict_db.execute("SELECT * FROM event_conflict_history").fetchall()
+    with pytest.raises(sqlite3.IntegrityError), conflict_db:
+        conflict_db.execute(
+            "INSERT OR REPLACE INTO event_conflict_history "
+            "VALUES (1,1,NULL,'OPEN','2026-12-06T09:00:00.000000Z','SYSTEM','changed')"
+        )
+    assert conflict_db.execute("SELECT * FROM event_conflict_history").fetchall() == before
+    with conflict_db:
+        conflict_db.execute(
+            "INSERT INTO event_conflict_history "
+            "(conflict_id,old_status,new_status,changed_at,changed_by) "
+            "VALUES (1,'OPEN','UNDER_REVIEW','2026-12-06T10:00:00.000000Z','ENGINEER')"
+        )
+    assert conflict_db.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone()[0] == 2
