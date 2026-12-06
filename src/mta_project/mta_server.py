@@ -25,8 +25,8 @@ from mta_project.web_templates import STATIC_DIR
 
 logger = logging.getLogger(__name__)
 
-# Both legacy and registered baseline schemas are compatible with this build.
-SUPPORTED_OPERATIONAL_VERSIONS = frozenset({0, 1})
+# E5.2 adds tables only; the E4 handler still supports legacy schemas.
+SUPPORTED_OPERATIONAL_VERSIONS = frozenset({0, 1, 2})
 
 
 @asynccontextmanager

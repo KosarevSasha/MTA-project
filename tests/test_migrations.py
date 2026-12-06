@@ -696,3 +696,82 @@ def test_text_report_does_not_claim_failed_commit(historical, tmp_path, migratio
     assert "Error: MigrationError:" in output
     assert output.endswith("RESULT: FAILED")
     assert "RESULT: COMMIT" not in output
+
+
+def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
+    from mta_project.maintenance.integrity import capture
+
+    apply_baseline(historical, tmp_path / "baseline.db")
+    with closing(sqlite3.connect(historical)) as conn:
+        before = capture(conn)
+        ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
+        sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
+    backup = tmp_path / "before-v2.db"
+    assert plan(historical) == [2]
+    assert apply_pending(historical, backup) == [2]
+    assert inspect(backup) == 1
+    assert inspect(historical) == 2
+    with closing(sqlite3.connect(historical)) as conn:
+        after = capture(conn)
+        assert {name: after[name] for name in before} == before
+        assert after["event_conflicts"].count == 0
+        assert after["event_conflict_history"].count == 0
+        assert conn.execute("SELECT * FROM schema_migrations WHERE version=1").fetchall() == ledger
+        assert conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall() == sequences
+    assert apply_pending(historical, tmp_path / "unused.db") == []
+    assert not (tmp_path / "unused.db").exists()
+
+
+@pytest.fixture
+def conflict_db(historical, tmp_path):
+    apply_baseline(historical, tmp_path / "baseline.db")
+    apply_pending(historical, tmp_path / "before-v2.db")
+    with closing(sqlite3.connect(historical)) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        with conn:
+            conn.execute(
+                "INSERT INTO event_conflicts (device_id, conflict_type, event_id, "
+                "original_event_id, original_payload, incoming_payload, conflict_hash, "
+                "first_seen_at, last_seen_at) VALUES "
+                "('MTA-001', 'EVENT_ID_CONFLICT', 'E1', 'E1', '{}', '{}', ?, "
+                "'2026-12-06T09:00:00.000000Z', '2026-12-06T09:00:00.000000Z')",
+                ("a" * 64,),
+            )
+            conn.execute(
+                "INSERT INTO event_conflict_history "
+                "(conflict_id, old_status, new_status, changed_at, changed_by) "
+                "VALUES (1, NULL, 'OPEN', '2026-12-06T09:00:00.000000Z', 'SYSTEM')"
+            )
+        yield conn
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE event_conflicts SET occurrence_count = 0",
+    "UPDATE event_conflicts SET occurrence_count = 1.5",
+    "UPDATE event_conflicts SET conflict_hash = 'invalid'",
+    "UPDATE event_conflicts SET incoming_payload = '[]'",
+    "UPDATE event_conflicts SET status = 'RESOLVED'",
+    "UPDATE event_conflicts SET original_event_id = 'missing'",
+    "UPDATE event_conflicts SET device_id = 'missing'",
+    "UPDATE event_conflicts SET last_seen_at = '2020'",
+    "UPDATE event_conflicts SET conflict_type = 'UNKNOWN'",
+    "UPDATE event_conflict_history SET comment = 'edited'",
+    "DELETE FROM event_conflict_history",
+    "DELETE FROM event_conflicts",
+    "INSERT INTO event_conflict_history VALUES (2,1,'OPEN','RESOLVED','2026','ENGINEER','note')",
+])
+def test_conflict_schema_rejects_invalid_changes(conflict_db, sql):
+    with pytest.raises(sqlite3.IntegrityError), conflict_db:
+        conflict_db.execute(sql)
+
+
+def test_conflict_schema_allows_unaccepted_id_and_hash_collision(conflict_db):
+    with conflict_db:
+        conflict_db.execute(
+            "INSERT INTO event_conflicts (device_id, conflict_type, event_id, "
+            "original_event_id, original_payload, incoming_payload, conflict_hash, "
+            "first_seen_at, last_seen_at) SELECT device_id, 'SESSION_CONFLICT', 'new-id', "
+            "original_event_id, original_payload, incoming_payload, conflict_hash, "
+            "first_seen_at, last_seen_at FROM event_conflicts WHERE conflict_id=1"
+        )
+    assert conflict_db.execute("SELECT COUNT(*) FROM event_conflicts").fetchone()[0] == 2

@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException, Request
 
 from mta_project.api.v1 import require_operational_schema
-from mta_project.maintenance.migrations import BASELINE_FILES, ROOT, apply_baseline
+from mta_project.maintenance.migrations import BASELINE_FILES, ROOT, apply_baseline, apply_pending
 from mta_project.mta_server import app, lifespan
 from mta_project.storage.operational import OperationalIdentityError, get_db_connection
 
@@ -182,4 +182,14 @@ def test_invalid_sequence_blocks_startup(tmp_path, monkeypatch, problem):
         conn.execute(sql[problem])
     before = path.read_bytes()
     _check_startup(path, monkeypatch, ready=False)
+    assert path.read_bytes() == before
+
+
+def test_conflict_schema_starts(tmp_path, monkeypatch):
+    path = tmp_path / "operational.db"
+    _legacy(path)
+    apply_baseline(path, tmp_path / "baseline.db")
+    assert apply_pending(path, tmp_path / "before-v2.db") == [2]
+    before = path.read_bytes()
+    _check_startup(path, monkeypatch, ready=True)
     assert path.read_bytes() == before
