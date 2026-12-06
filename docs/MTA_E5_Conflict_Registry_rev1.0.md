@@ -149,3 +149,19 @@ Historical events are not rewritten. Heartbeat and conflict payload identifiers,
 logs and response sanitization remain E5.7c.3; shape alone does not guarantee
 confidentiality. E5.7c.1 acceptance: 255 passed in 35.30s, Ruff/ty clean.
 Production rollout requires inventory of configured and historical fault codes.
+
+## E5.7c.3 — ingress and confidentiality hardening
+
+E5.7c.2 DEV: 276 passed in 36.04s, 21 targeted, Ruff/ty clean.
+Reject extra envelope fields and ambiguous heartbeat JSON. Heartbeat state values
+match audited firmware; active_error must be NONE or configured fault code.
+Conflict payload product/fault values checked against current dictionaries inside
+registry transaction; invalid optional session removed, C9 prevents grouping.
+Invalid mandatory identity fails registration (503), because schema FK requires
+exact original ID; no migration or aliasing. Existing historical identical retries
+remain accepted; extra top-level fields were never stored and now reject even on
+retry. API errors no longer echo event ID (null) or Pydantic inputs. Successful ACK
+still echoes event ID for compatibility. Request-path/infra access logs, privileged
+operator free-text, valid-format secret strings and legacy stored data remain
+limitations requiring deployment/firmware review; not a blanket DLP guarantee.
+No PROD changes.

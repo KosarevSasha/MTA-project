@@ -40,12 +40,12 @@ def test_def001_validation_reports_field(event_type, data, field):
     assert exc.value.status_code == 400
     assert exc.value.detail == {
         "status": "bad_request",
-        "event_id": event.event_id,
+        "event_id": None,
         "reason": f"{field} must be a positive integer",
     }
 
 
-def test_def002_database_failure_logs_event_id(monkeypatch, caplog):
+def test_def002_database_failure_logs_safe_reason(monkeypatch, caplog):
     @contextmanager
     def unavailable_db():
         raise sqlite3.OperationalError("simulated database failure")
@@ -68,9 +68,9 @@ def test_def002_database_failure_logs_event_id(monkeypatch, caplog):
     assert exc.value.detail == "Database temporarily unavailable"
     records = [r for r in caplog.records if r.name == events.logger.name]
     assert len(records) == 1
-    assert records[0].getMessage() == f"Event database failure: {event.event_id}"
-    assert records[0].exc_info is not None
-    assert isinstance(records[0].exc_info[1], sqlite3.OperationalError)
+    assert records[0].getMessage() == "Event database failure"
+    assert records[0].exc_info is None
+    assert event.event_id not in caplog.text
 
 
 @pytest.mark.parametrize("failing_pragma", ["foreign_keys", "journal_mode"])

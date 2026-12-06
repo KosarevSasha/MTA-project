@@ -26,19 +26,26 @@ router = APIRouter(dependencies=[Depends(require_operational_schema)])
 operator_required = Depends(require_operator)
 
 
+async def check_event_wire(request: Request):
+    return await request.body()
+
+
 @router.post("/api/v1/device/heartbeat")
-def heartbeat(data: Heartbeat, x_mta_key: str | None = Header(default=None)):
+def heartbeat(
+    data: Heartbeat, x_mta_key: str | None = Header(default=None),
+    raw: bytes = Depends(check_event_wire),
+):
     require_device_key(data.device_id, x_mta_key)
+    try:
+        validate_wire_json(raw, heartbeat=True)
+    except (ValueError, TypeError, OverflowError, RecursionError) as error:
+        raise HTTPException(400, "Invalid or ambiguous heartbeat JSON") from error
     return process_heartbeat(data)
 
 
 @router.get("/api/v1/devices/{device_id}")
 def get_device(device_id: str, _operator=operator_required):
     return read_device(device_id)
-
-
-async def check_event_wire(request: Request):
-    return await request.body()
 
 
 @router.post("/api/v1/device/events")

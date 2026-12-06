@@ -56,12 +56,18 @@ def validate_time_text(value):
         raise ValueError("Event time exceeds microsecond precision")
 
 
-def validate_wire_json(raw: bytes):
+def validate_wire_json(raw: bytes, *, heartbeat: bool = False):
     document = json.loads(raw, object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant, parse_float=_checked_float)
     if not isinstance(document, dict):
         raise TypeError("Event must be an object")
-    validate_time_text(document.get("created_at"))
+    allowed = {"device_id", "state", "active_error"} if heartbeat else {
+        "event_id", "device_id", "event_type", "session_id", "created_at", "data",
+    }
+    if document.keys() - allowed:
+        raise ValueError("Unexpected envelope fields")
+    if not heartbeat:
+        validate_time_text(document.get("created_at"))
 
 
 def parse_json(raw: str | bytes):

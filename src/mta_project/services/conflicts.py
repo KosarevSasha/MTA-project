@@ -10,13 +10,17 @@ from mta_project.services.event_normalizer import (
 )
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
-from mta_project.validation import EVENT_DATA_FIELDS
+from mta_project.validation import (
+    EVENT_DATA_FIELDS,
+    configured_fault_codes,
+    valid_identifier,
+)
 
 _TYPES = frozenset({"EVENT_ID_CONFLICT", "SESSION_CONFLICT", "EVENT_SEQUENCE_CONFLICT"})
 _FIELDS = ("api_version", "event_id", "device_id", "event_type", "session_id", "created_at")
 
 
-def _safe_payload(payload: str) -> tuple[str, bool]:
+def _safe_payload(conn, payload: str) -> tuple[str, bool]:
     event = parse_json(payload)
     if not isinstance(event, dict) or not isinstance(event.get("data"), dict):
         raise TypeError("Invalid canonical event")
@@ -25,6 +29,11 @@ def _safe_payload(payload: str) -> tuple[str, bool]:
     if event.get("api_version") != 1 or event.get("event_type") not in EVENT_DATA_FIELDS:
         raise ValueError("Unsupported conflict payload")
     safe = {key: event[key] for key in _FIELDS}
+    # Mandatory foreign-key identity cannot be replaced by a redacted alias.
+    if not valid_identifier(event["device_id"], 32) or not valid_identifier(event["event_id"], 64):
+        raise ValueError("Unsafe conflict identity")
+    if not valid_identifier(event["session_id"], 64) and event["session_id"] is not None:
+        safe["session_id"] = None
     data = {}
     for key in EVENT_DATA_FIELDS[event["event_type"]]:
         if key not in event["data"]:
@@ -36,8 +45,12 @@ def _safe_payload(payload: str) -> tuple[str, bool]:
         elif key in {"payment", "dispense"}:
             if value == "SUCCESS":
                 data[key] = value
-        elif isinstance(value, str):
-            data[key] = value
+        elif key == "product_id" and valid_identifier(value, 64):
+            if conn.execute("SELECT 1 FROM products WHERE product_id=?", (value,)).fetchone():
+                data[key] = value
+        elif key == "error_code" and valid_identifier(value, 64):
+            if value in configured_fault_codes():
+                data[key] = value
     safe["data"] = data
     complete = canonical_json(safe) == payload
     if not complete:
@@ -75,18 +88,18 @@ def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
         raise ValueError("Unknown conflict type")
     if original == incoming:
         raise ValueError("Identical events are not conflicts")
-    original_safe, original_complete = _safe_payload(original)
-    incoming_safe, incoming_complete = _safe_payload(incoming)
-    source = parse_json(original_safe)
-    event = parse_json(incoming_safe)
-    identity = (
-        event["device_id"], conflict_type, event["event_id"], source["event_id"],
-        event["session_id"], original_safe, incoming_safe,
-    )
-    digest = fingerprint(canonical_json(identity))
     with get_db_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         _require_schema(conn)
+        original_safe, original_complete = _safe_payload(conn, original)
+        incoming_safe, incoming_complete = _safe_payload(conn, incoming)
+        source = parse_json(original_safe)
+        event = parse_json(incoming_safe)
+        identity = (
+            event["device_id"], conflict_type, event["event_id"], source["event_id"],
+            event["session_id"], original_safe, incoming_safe,
+        )
+        digest = fingerprint(canonical_json(identity))
         now = _now()
         existing = None
         if original_complete and incoming_complete:

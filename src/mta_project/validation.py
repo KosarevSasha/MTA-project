@@ -118,12 +118,12 @@ def validate_event(event):
             raise ValueError("SALE requires dispense=SUCCESS")
 
 
-def bad_request(event_id, reason):
+def bad_request(_event_id, reason):
     return HTTPException(
         status_code=400,
         detail={
             "status": "bad_request",
-            "event_id": event_id,
+            "event_id": None,
             "reason": reason,
         },
     )

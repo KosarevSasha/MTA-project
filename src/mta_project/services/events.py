@@ -34,12 +34,15 @@ class EventIDConflict(Exception):
 def process_event(event: DeviceEvent):
     try:
         validate_event(event)
+    except ValueError as error:
+        raise bad_request(event.event_id, str(error))
+    try:
         incoming = canonical_v1(
             event.event_id, event.device_id, event.event_type,
             event.session_id, event.created_at, event.data,
         )
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
-        raise bad_request(event.event_id, str(error))
+        raise bad_request(event.event_id, "Invalid event data")
 
     try:
         with get_db_connection() as conn, closing(conn.cursor()) as cur:
@@ -53,7 +56,7 @@ def process_event(event: DeviceEvent):
                 try:
                     original = canonical_stored_v1(stored)
                 except (ValueError, TypeError, OverflowError, RecursionError):
-                    logger.warning("Event comparison unavailable: %s", event.event_id)
+                    logger.warning("Event comparison unavailable")
                     raise HTTPException(503, "Event cannot be acknowledged")
                 if incoming != original:
                     raise EventIDConflict(original)
@@ -187,7 +190,7 @@ def process_event(event: DeviceEvent):
         try:
             register_conflict("EVENT_ID_CONFLICT", conflict.original, incoming)
         except (sqlite3.Error, ValueError, TypeError, OverflowError, RecursionError):
-            logger.error("Conflict registration failed: %s", event.event_id)
+            logger.error("Conflict registration failed")
             raise HTTPException(503, "Event cannot be acknowledged")
         # No original data or foreign device identifiers in the response.
         raise HTTPException(409, "Event ID conflict")
@@ -204,7 +207,7 @@ def process_event(event: DeviceEvent):
         elif code == "SQLITE_CONSTRAINT_CHECK":
             reason = "Invalid fault timestamps or constraints"
         else:
-            logger.exception("Event integrity failure: %s", event.event_id)
+            logger.error("Event integrity failure")
             raise HTTPException(
                 status_code=503,
                 detail="Database temporarily unavailable",
@@ -212,10 +215,7 @@ def process_event(event: DeviceEvent):
         raise bad_request(event.event_id, reason)
 
     except sqlite3.Error:
-        logger.exception(
-            "Event database failure: %s",
-            event.event_id,
-        )
+        logger.error("Event database failure")
         raise HTTPException(
             status_code=503,
             detail="Database temporarily unavailable",
