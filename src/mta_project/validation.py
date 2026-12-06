@@ -1,5 +1,9 @@
 """Validation and error responses for existing API v1 events."""
 
+import os
+import re
+import sqlite3
+
 from fastapi import HTTPException
 
 EVENT_DATA_FIELDS = {
@@ -14,6 +18,57 @@ EVENT_DATA_FIELDS = {
 def validate_new_event_fields(event):
     if event.data.keys() - EVENT_DATA_FIELDS[event.event_type]:
         raise ValueError("Unexpected event data fields")
+
+
+def valid_identifier(value, max_length: int) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= max_length
+        and re.fullmatch(r"[A-Za-z0-9_-]+", value) is not None
+    )
+
+
+def require_identifier(value, field: str, max_length: int):
+    if not valid_identifier(value, max_length):
+        raise ValueError(f"{field} has invalid identifier format")
+
+
+def configured_fault_codes() -> frozenset[str]:
+    # Explicit deployment configuration; no automatic registration from incoming events.
+    raw = os.getenv(
+        "MTA_FAULT_CODES",
+        "DISPENSE_FAILURE,UNCLASSIFIED_ERROR,COIN_JAM,DISPENSER_STUCK,COOLING_FAIL",
+    )
+    codes = frozenset(code.strip() for code in raw.split(","))
+    if any(not valid_identifier(code, 64) or code == "NONE" for code in codes):
+        raise sqlite3.OperationalError("Invalid fault dictionary configuration")
+    return codes
+
+
+def validate_new_event_identifiers(cur: sqlite3.Cursor, event):
+    require_identifier(event.device_id, "device_id", 32)
+    require_identifier(event.event_id, "event_id", 64)
+    if event.session_id is not None:
+        require_identifier(event.session_id, "session_id", 64)
+    if event.event_type in ("LOAD", "UNLOAD", "SALE"):
+        product = event.data["product_id"]
+        require_identifier(product, "data.product_id", 64)
+        if cur.execute(
+            "SELECT 1 FROM products WHERE product_id=?", (product,),
+        ).fetchone() is None:
+            raise ValueError("Unknown product")
+    if event.event_type in ("ERROR_SET", "ERROR_CLEAR"):
+        code = event.data["error_code"]
+        # A previously accepted active legacy fault may still need clearing.
+        # Never permit an unregistered code to create a new fault.
+        if event.event_type == "ERROR_CLEAR" and cur.execute(
+            "SELECT 1 FROM device_errors WHERE device_id=? AND error_code=? AND cleared_at IS NULL",
+            (event.device_id, code),
+        ).fetchone() is not None:
+            return
+        require_identifier(code, "data.error_code", 64)
+        if code not in configured_fault_codes():
+            raise ValueError("Unknown fault code")
 
 
 def require_text(value, field):

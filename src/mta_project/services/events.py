@@ -17,6 +17,7 @@ from mta_project.validation import (
     bad_request,
     validate_event,
     validate_new_event_fields,
+    validate_new_event_identifiers,
 )
 
 logger = logging.getLogger("mta_project.mta_server")
@@ -62,6 +63,7 @@ def process_event(event: DeviceEvent):
                 }
 
             validate_new_event_fields(event)
+            validate_new_event_identifiers(cur, event)
             cur.execute(
                 """
                 INSERT INTO events (

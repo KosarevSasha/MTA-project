@@ -132,3 +132,20 @@ identical historical retries remain acknowledged, conflicting retries retain E5/
 behavior. New IDs with extra data fields receive 400 before any event INSERT.
 No migration or historical rewrite. Unknown envelope fields, identifier formats,
 value validation, log/API sanitization remain subsequent F03 tasks. No PROD changes.
+
+## E5.7c.2 — identifier and dictionary policy
+
+Approved identifier alphabet ASCII A-Z/a-z/0-9/_/-, length 1–32 device,
+1–64 event/session/product/fault. Optional session may be null. New IDs only;
+existing canonical retries retain previous comparison rules. Products use existing
+products table, devices retain authorization and foreign key checks. No schema
+change. There is no existing fault dictionary table. Transitional deployment
+configuration MTA_FAULT_CODES is a comma-separated replacement list, with defaults
+covering firmware and VirtualMTA codes. Invalid configuration fails closed (503)
+for new fault events that require dictionary validation. NONE is reserved.
+An active historical fault may still be cleared using its exact stored code,
+even if retired or nonconforming; this intentionally preserves old fault recovery.
+Historical events are not rewritten. Heartbeat and conflict payload identifiers,
+logs and response sanitization remain E5.7c.3; shape alone does not guarantee
+confidentiality. E5.7c.1 acceptance: 255 passed in 35.30s, Ruff/ty clean.
+Production rollout requires inventory of configured and historical fault codes.
