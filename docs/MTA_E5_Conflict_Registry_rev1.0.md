@@ -72,3 +72,21 @@ explicit migration to schema 2. Injected deferred FK failure exercises actual
 SQLite COMMIT refusal, alongside registry/history insert failures. Test-only
 DDL is removed after each failure scenario. Session/sequence conflicts remain
 E6/E7. No production deployment.
+
+## E5.6 — internal conflict review service
+
+Five internal functions: get_conflict, list_conflicts, get_conflict_history,
+start_review and resolve_conflict. No HTTP routes or Monitor changes. Callers
+must provide authenticated engineer identity in future integration; this layer
+validates nonblank identity and reserves SYSTEM case-insensitively. Review
+requires OPEN, resolution requires UNDER_REVIEW and nonblank note. Duplicate
+or stale transitions are rejected rather than silently acknowledged. Each
+transition and its history append share BEGIN IMMEDIATE and commit before
+return. Transition timestamps are bounded by last detection and latest history;
+last_seen_at remains a detection timestamp. List excludes payloads and notes,
+uses optional device/status/type filters and stable descending timestamp/ID
+ordering with limit 1–500 (default 100) and offset >= 0. Detail/history return
+internal records; access control and safe presentation are future API tasks.
+Offset paging is not a snapshot across requests. Schema 2 required. No change
+to commercial records or device commands. E5.5 acceptance: 220 tests passed
+in 25.66s, Ruff and ty clean on a00187da35e1e6c2d4a630a3e19dd6f89c6a75b6. E5.6 tests pending.

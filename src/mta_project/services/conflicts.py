@@ -64,6 +64,12 @@ def _history(conn, conflict_id, old_status, now):
     )
 
 
+def _require_schema(conn):
+    version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    if version != 2:
+        raise sqlite3.OperationalError("Conflict registry requires schema 2")
+
+
 def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
     """Return a conflict ID only after successful transaction completion.
 
@@ -86,9 +92,7 @@ def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
     digest = fingerprint(canonical_json(identity))
     with get_db_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-        if version != 2:
-            raise sqlite3.OperationalError("Conflict registry requires schema 2")
+        _require_schema(conn)
         now = _now()
         existing = None
         if original_complete and incoming_complete:
@@ -132,3 +136,109 @@ def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
                 (now, conflict_id),
             )
     return conflict_id
+
+
+class ConflictNotFound(LookupError):
+    """The requested conflict does not exist."""
+
+
+class InvalidConflictTransition(ValueError):
+    """The current state does not permit the requested transition."""
+
+
+def _find_conflict(conn, conflict_id: int):
+    row = conn.execute(
+        "SELECT * FROM event_conflicts WHERE conflict_id=?", (conflict_id,),
+    ).fetchone()
+    if row is None:
+        raise ConflictNotFound("Conflict not found")
+    return row
+
+
+def get_conflict(conflict_id: int) -> dict:
+    with get_db_connection() as conn:
+        _require_schema(conn)
+        return dict(_find_conflict(conn, conflict_id))
+
+
+def list_conflicts(
+    *, device_id: str | None = None, status: str | None = None,
+    conflict_type: str | None = None, limit: int = 100, offset: int = 0,
+) -> list[dict]:
+    if status is not None and status not in {"OPEN", "UNDER_REVIEW", "RESOLVED"}:
+        raise ValueError("Unknown conflict status")
+    if conflict_type is not None and conflict_type not in _TYPES:
+        raise ValueError("Unknown conflict type")
+    if not 1 <= limit <= 500 or offset < 0:
+        raise ValueError("Invalid pagination")
+    with get_db_connection() as conn:
+        _require_schema(conn)
+        rows = conn.execute(
+            "SELECT conflict_id, device_id, conflict_type, event_id, original_event_id, "
+            "session_id, first_seen_at, last_seen_at, occurrence_count, status, "
+            "resolved_at, resolved_by FROM event_conflicts "
+            "WHERE (? IS NULL OR device_id=?) AND (? IS NULL OR status=?) "
+            "AND (? IS NULL OR conflict_type=?) "
+            "ORDER BY last_seen_at DESC, conflict_id DESC LIMIT ? OFFSET ?",
+            (device_id, device_id, status, status, conflict_type, conflict_type, limit, offset),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_conflict_history(conflict_id: int) -> list[dict]:
+    with get_db_connection() as conn:
+        _require_schema(conn)
+        conn.execute("BEGIN")
+        _find_conflict(conn, conflict_id)
+        rows = conn.execute(
+            "SELECT * FROM event_conflict_history WHERE conflict_id=? ORDER BY history_id",
+            (conflict_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def _transition(conflict_id: int, engineer: str, comment: str | None, target: str) -> dict:
+    engineer = engineer.strip()
+    if not engineer or engineer.casefold() == "system":
+        raise ValueError("Valid engineer identity required")
+    comment = comment.strip() if comment is not None else None
+    if target == "RESOLVED" and not comment:
+        raise ValueError("Resolution note required")
+    expected = "OPEN" if target == "UNDER_REVIEW" else "UNDER_REVIEW"
+    with get_db_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _require_schema(conn)
+        row = _find_conflict(conn, conflict_id)
+        if row["status"] != expected:
+            raise InvalidConflictTransition("Conflict status changed or transition forbidden")
+        latest = conn.execute(
+            "SELECT MAX(changed_at) FROM event_conflict_history WHERE conflict_id=?",
+            (conflict_id,),
+        ).fetchone()[0]
+        now = max(_now(), row["last_seen_at"], latest or row["last_seen_at"])
+        if target == "RESOLVED":
+            conn.execute(
+                "UPDATE event_conflicts SET status=?, resolved_at=?, resolved_by=?, "
+                "resolution_note=? WHERE conflict_id=?",
+                (target, now, engineer, comment, conflict_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE event_conflicts SET status=? WHERE conflict_id=?", (target, conflict_id),
+            )
+        conn.execute(
+            "INSERT INTO event_conflict_history "
+            "(conflict_id, old_status, new_status, changed_at, changed_by, comment) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (conflict_id, expected, target, now, engineer, comment),
+        )
+        result = dict(_find_conflict(conn, conflict_id))
+    return result
+
+
+def start_review(conflict_id: int, engineer: str, comment: str | None = None) -> dict:
+    return _transition(conflict_id, engineer, comment, "UNDER_REVIEW")
+
+
+def resolve_conflict(conflict_id: int, engineer: str, note: str) -> dict:
+    return _transition(conflict_id, engineer, note, "RESOLVED")

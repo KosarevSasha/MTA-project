@@ -166,3 +166,154 @@ def test_conflict_registry_requires_schema_two(tmp_path, monkeypatch, version):
             "SELECT COUNT(*) FROM sqlite_schema WHERE name='event_conflicts'"
         ).fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+
+
+def test_review_lifecycle(registry):
+    cid = register()
+    assert conflicts.start_review(cid, " engineer ", "checking")["status"] == "UNDER_REVIEW"
+    assert register() == cid
+    assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
+    resolved = conflicts.resolve_conflict(cid, "engineer", " corrected ")
+    assert resolved["status"] == "RESOLVED"
+    assert resolved["resolved_by"] == "engineer"
+    assert resolved["resolution_note"] == "corrected"
+    assert register() == cid
+    current = conflicts.get_conflict(cid)
+    assert current["status"] == "OPEN"
+    assert current["occurrence_count"] == 3
+    assert current["resolved_at"] is None
+    history = conflicts.get_conflict_history(cid)
+    assert [row["new_status"] for row in history] == [
+        "OPEN", "UNDER_REVIEW", "RESOLVED", "OPEN",
+    ]
+    assert history[2]["comment"] == "corrected"
+
+
+@pytest.mark.parametrize("engineer", ["", " ", "SYSTEM", "system", " System "])
+def test_review_invalid_engineer(registry, engineer):
+    cid = register()
+    with pytest.raises(ValueError):
+        conflicts.start_review(cid, engineer)
+    assert conflicts.get_conflict(cid)["status"] == "OPEN"
+    assert len(conflicts.get_conflict_history(cid)) == 1
+
+
+@pytest.mark.parametrize("note", ["", " "])
+def test_resolution_requires_note(registry, note):
+    cid = register()
+    conflicts.start_review(cid, "engineer")
+    with pytest.raises(ValueError):
+        conflicts.resolve_conflict(cid, "engineer", note)
+    assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
+    assert len(conflicts.get_conflict_history(cid)) == 2
+
+
+def test_invalid_transitions(registry):
+    cid = register()
+    with pytest.raises(conflicts.InvalidConflictTransition):
+        conflicts.resolve_conflict(cid, "engineer", "fixed")
+    conflicts.start_review(cid, "engineer")
+    with pytest.raises(conflicts.InvalidConflictTransition):
+        conflicts.start_review(cid, "other")
+    conflicts.resolve_conflict(cid, "engineer", "fixed")
+    with pytest.raises(conflicts.InvalidConflictTransition):
+        conflicts.resolve_conflict(cid, "other", "again")
+    with pytest.raises(conflicts.InvalidConflictTransition):
+        conflicts.start_review(cid, "other")
+    assert len(conflicts.get_conflict_history(cid)) == 3
+
+
+def test_missing_conflict(registry):
+    for operation in (conflicts.get_conflict, conflicts.get_conflict_history):
+        with pytest.raises(conflicts.ConflictNotFound):
+            operation(999)
+    with pytest.raises(conflicts.ConflictNotFound):
+        conflicts.start_review(999, "engineer")
+
+
+def test_review_history_failure_rolls_back(registry):
+    cid = register()
+    with registry:
+        registry.execute(
+            "CREATE TRIGGER fail_review BEFORE INSERT ON event_conflict_history "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="simulated failure"):
+        conflicts.start_review(cid, "engineer")
+    assert conflicts.get_conflict(cid)["status"] == "OPEN"
+    assert len(conflicts.get_conflict_history(cid)) == 1
+
+
+def test_resolve_commit_failure_rolls_back(registry):
+    cid = register()
+    conflicts.start_review(cid, "engineer")
+    with registry:
+        registry.execute("CREATE TABLE review_parent (id INTEGER PRIMARY KEY)")
+        registry.execute(
+            "CREATE TABLE review_child (id INTEGER REFERENCES review_parent(id) "
+            "DEFERRABLE INITIALLY DEFERRED)"
+        )
+        registry.execute(
+            "CREATE TRIGGER fail_resolve AFTER INSERT ON event_conflict_history "
+            "BEGIN INSERT INTO review_child VALUES (1); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conflicts.resolve_conflict(cid, "engineer", "fixed")
+    assert conflicts.get_conflict(cid)["status"] == "UNDER_REVIEW"
+    assert conflicts.get_conflict(cid)["resolved_at"] is None
+    assert len(conflicts.get_conflict_history(cid)) == 2
+    assert registry.execute("SELECT COUNT(*) FROM review_child").fetchone()[0] == 0
+
+
+def test_concurrent_review(registry):
+    cid = register()
+    barrier = Barrier(2, timeout=10)
+
+    def attempt(engineer):
+        barrier.wait()
+        try:
+            conflicts.start_review(cid, engineer)
+        except conflicts.InvalidConflictTransition:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, ("first", "second")))
+    assert sorted(results) == [False, True]
+    assert len(conflicts.get_conflict_history(cid)) == 2
+
+
+def test_review_clock_regression(registry, monkeypatch):
+    monkeypatch.setattr(conflicts, "_now", lambda: "2026-12-06T10:00:00.000000Z")
+    cid = register()
+    monkeypatch.setattr(conflicts, "_now", lambda: "2026-12-06T09:00:00.000000Z")
+    conflicts.start_review(cid, "engineer")
+    conflicts.resolve_conflict(cid, "engineer", "fixed")
+    assert register() == cid
+    assert {row["changed_at"] for row in conflicts.get_conflict_history(cid)} == {
+        "2026-12-06T10:00:00.000000Z",
+    }
+
+
+def test_conflict_list_filters_and_pages(registry, monkeypatch):
+    monkeypatch.setattr(conflicts, "_now", lambda: "2026-12-06T10:00:00.000000Z")
+    first = register()
+    second = register(20)
+    conflicts.start_review(first, "engineer")
+    assert [row["conflict_id"] for row in conflicts.list_conflicts()] == [second, first]
+    assert [row["conflict_id"] for row in conflicts.list_conflicts(limit=1, offset=1)] == [first]
+    assert [row["conflict_id"] for row in conflicts.list_conflicts(
+        device_id="MTA-001", status="UNDER_REVIEW", conflict_type="EVENT_ID_CONFLICT",
+    )] == [first]
+    assert conflicts.list_conflicts(device_id="missing") == []
+    assert conflicts.list_conflicts(conflict_type="SESSION_CONFLICT") == []
+    assert "original_payload" not in conflicts.list_conflicts()[0]
+
+
+@pytest.mark.parametrize("filters", [
+    {"limit": 0}, {"limit": 501}, {"offset": -1},
+    {"status": "UNKNOWN"}, {"conflict_type": "UNKNOWN"},
+])
+def test_invalid_list_filters(registry, filters):
+    with pytest.raises(ValueError):
+        conflicts.list_conflicts(**filters)
