@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 
 from mta_project.models import Heartbeat
+from mta_project.services.faults import has_fault_status
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
 from mta_project.validation import configured_fault_codes, require_identifier
@@ -31,8 +32,11 @@ def process_heartbeat(data: Heartbeat):
         with get_db_connection() as conn, closing(conn.cursor()) as cur:
             if data.active_error != "NONE" and data.active_error not in configured_fault_codes():
                 raise HTTPException(400, "Unknown fault code")
+            timed = has_fault_status(cur)
+            active = "status='ACTIVE'" if timed else "cleared_at IS NULL"
+            ordering = "error_id DESC" if timed else "occurred_at DESC, error_id DESC"
             cur.execute(
-                """
+                f"""
                     UPDATE devices
                     SET machine_state = ?,
                         active_error = COALESCE(
@@ -40,8 +44,8 @@ def process_heartbeat(data: Heartbeat):
                                 SELECT error_code
                                 FROM device_errors
                                 WHERE device_id = ?
-                                  AND cleared_at IS NULL
-                                ORDER BY occurred_at DESC, error_id DESC
+                                  AND {active}
+                                ORDER BY {ordering}
                                 LIMIT 1
                             ),
                             CASE

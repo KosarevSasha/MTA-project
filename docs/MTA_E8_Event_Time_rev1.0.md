@@ -54,3 +54,15 @@ Sale projection verification supports null v2 occurrence and matching receipts.
 Eight new cases expected (544 total). Internal v2 projection test is not a full
 v2 ingestion path; caller must validate identity, business data, sequence and ACK.
 Fault and monitor adaptation pending; schema 7 startup remains blocked.
+
+E8.5.1–3 DEV accepted at 845e065: 8 targeted in 2.23s, 544 full in 94.49s;
+Ruff/ty passed. E8.5.4 schema-7 fault projection uses status, supports nullable
+occurrence and semantic chronology. Legacy branch unchanged. Heartbeat and
+legacy-code clear validation use status on schema 7. Active fallback uses
+error_id descending (registration order), not fabricated calendar time.
+Nine new cases expected (553 total); execution pending. The legacy lexical
+SQL chronology CHECK in 007 can still reject semantically valid mixed-format
+historical timestamps; this requires a separate corrective migration or
+approved schema change before schema-7 API enablement. No history rewritten.
+Full v2 fault identity and sequence policy remain deferred to protocol integration.
+Monitor adaptation pending. No PROD changes.

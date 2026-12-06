@@ -13,13 +13,14 @@ from mta_project.maintenance.migrations import (
     apply_baseline,
     apply_pending,
 )
-from mta_project.models import DeviceEvent
-from mta_project.services import events
+from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.services import events, faults
 from mta_project.services.event_sequence import (
     SequenceMetadata,
     plan_sequence,
     record_sequence,
 )
+from mta_project.services.heartbeat import process_heartbeat
 
 RECEIPT = "2026-12-06T12:00:00.000000Z"
 EARLIER = "2026-12-06T11:00:00.000000Z"
@@ -121,3 +122,97 @@ def test_e851_internal_v2_projection(timed_db, occurrence):
         record_sequence(cur, plan, event_id, datetime.fromisoformat(RECEIPT))
     assert timed_db.execute("SELECT sold_at,received_at,price FROM sales").fetchone() == (occurrence, RECEIPT, 150)
     assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (4, RECEIPT)
+
+
+def _fault_event(kind, event_id, code="COIN_JAM", timestamp=OCCURRENCE):
+    return DeviceEvent(
+        event_id=event_id, device_id="MTA-001", event_type=kind,
+        created_at=datetime.fromisoformat(timestamp), data={"error_code": code},
+    )
+
+
+def _internal_fault(cur, number, kind, occurrence, code="COIN_JAM"):
+    meta = SequenceMetadata(number, "a" * 32, 1, number)
+    event_id = meta.event_id("MTA-001")
+    plan = plan_sequence(cur, "MTA-001", meta)
+    cur.execute(
+        "INSERT INTO events (event_id,device_id,event_type,created_at,data,api_version,"
+        "event_seq,boot_id,boot_seq,uptime_ms,device_time,received_at) "
+        "VALUES (?,'MTA-001',?,?,'{}',2,?,?,1,?,?,?)",
+        (event_id, kind, occurrence, number, meta.boot_id, number, occurrence, RECEIPT),
+    )
+    faults.apply_fault_projection(
+        cur, event_id=event_id, device_id="MTA-001", event_type=kind,
+        data={"error_code": code}, occurrence=occurrence,
+    )
+    record_sequence(cur, plan, event_id, datetime.fromisoformat(RECEIPT))
+
+
+@pytest.mark.parametrize("occurred", [None, OCCURRENCE])
+@pytest.mark.parametrize("cleared", [None, RECEIPT])
+def test_e854_fault_time_matrix(timed_db, occurred, cleared):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", occurred)
+        assert cur.execute("SELECT active_error FROM devices").fetchone() == ("COIN_JAM",)
+        _internal_fault(cur, 101, "ERROR_CLEAR", cleared)
+        assert cur.execute("SELECT active_error FROM devices").fetchone() == ("NONE",)
+        _internal_fault(cur, 102, "ERROR_SET", None)
+    assert timed_db.execute(
+        "SELECT occurred_at,cleared_at,status FROM device_errors ORDER BY error_id"
+    ).fetchall() == [(occurred, cleared, "CLEARED"), (None, None, "ACTIVE")]
+
+
+def test_e854_v1_fault_retry(timed_db):
+    first = _fault_event("ERROR_SET", "F1")
+    clear = _fault_event("ERROR_CLEAR", "F2", timestamp=RECEIPT)
+    assert events.process_event(first)["status"] == "accepted"
+    assert events.process_event(first)["status"] == "already_accepted"
+    assert events.process_event(clear)["status"] == "accepted"
+    assert events.process_event(clear)["status"] == "already_accepted"
+    assert timed_db.execute("SELECT status,clear_event_id FROM device_errors").fetchall() == [("CLEARED", "F2")]
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)
+
+
+def test_e854_reverse_time_rollback(timed_db):
+    events.process_event(_fault_event("ERROR_SET", "F1", timestamp=RECEIPT))
+    with pytest.raises(HTTPException) as exc:
+        events.process_event(_fault_event("ERROR_CLEAR", "F2"))
+    assert exc.value.status_code == 400
+    assert timed_db.execute("SELECT status FROM device_errors").fetchone() == ("ACTIVE",)
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+
+
+def test_e854_heartbeat_ignores_unknown_clear(timed_db):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", None)
+        _internal_fault(cur, 101, "ERROR_CLEAR", None)
+    process_heartbeat(Heartbeat(device_id="MTA-001", state="IDLE", active_error="NONE"))
+    assert timed_db.execute("SELECT active_error FROM devices").fetchone() == ("NONE",)
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 102, "ERROR_SET", None, "COOLING_FAIL")
+    process_heartbeat(Heartbeat(device_id="MTA-001", state="IDLE", active_error="NONE"))
+    assert timed_db.execute("SELECT active_error FROM devices").fetchone() == ("COOLING_FAIL",)
+
+
+def test_e854_remaining_fault(timed_db):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", RECEIPT)
+        _internal_fault(cur, 101, "ERROR_SET", None, "COOLING_FAIL")
+        _internal_fault(cur, 102, "ERROR_SET", None, "DISPENSE_FAILURE")
+        _internal_fault(cur, 103, "ERROR_CLEAR", None, "DISPENSE_FAILURE")
+    assert timed_db.execute("SELECT active_error FROM devices").fetchone() == ("COOLING_FAIL",)
+
+
+def test_e854_closed_legacy_code_not_active(timed_db):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", None, "OLD_CODE")
+        _internal_fault(cur, 101, "ERROR_CLEAR", None, "OLD_CODE")
+    with pytest.raises(HTTPException) as exc:
+        events.process_event(_fault_event("ERROR_CLEAR", "F1", code="OLD_CODE"))
+    assert exc.value.status_code == 400
+    assert exc.value.detail["reason"] == "Unknown fault code"

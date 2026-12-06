@@ -6,6 +6,8 @@ import sqlite3
 
 from fastapi import HTTPException
 
+from mta_project.services.faults import has_fault_status
+
 SQLITE_INTEGER_MAX = 2**63 - 1
 
 EVENT_DATA_FIELDS = {
@@ -66,8 +68,9 @@ def validate_new_event_identifiers(cur: sqlite3.Cursor, event):
         code = event.data["error_code"]
         # A previously accepted active legacy fault may still need clearing.
         # Never permit an unregistered code to create a new fault.
+        active = "status='ACTIVE'" if has_fault_status(cur) else "cleared_at IS NULL"
         if event.event_type == "ERROR_CLEAR" and cur.execute(
-            "SELECT 1 FROM device_errors WHERE device_id=? AND error_code=? AND cleared_at IS NULL",
+            f"SELECT 1 FROM device_errors WHERE device_id=? AND error_code=? AND {active}",
             (event.device_id, code),
         ).fetchone() is not None:
             return
