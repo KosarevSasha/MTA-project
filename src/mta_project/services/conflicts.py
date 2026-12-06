@@ -328,6 +328,11 @@ def _verify_v2_conflict(conn, conflict_type: str, original: str, incoming: str):
             ).fetchone() is not None
             and conn.execute("SELECT 1 FROM events WHERE event_id=?", (event["event_id"],)).fetchone() is None
         )
+        if valid and event["api_version"] == 2:
+            valid = conn.execute(
+                "SELECT 1 FROM events WHERE device_id=? AND event_seq=?",
+                (event["device_id"], event["event_seq"]),
+            ).fetchone() is None
     else:
         valid = False
     if not valid:

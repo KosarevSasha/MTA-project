@@ -140,3 +140,15 @@ SQL triggers are not a security boundary against privileged DDL. Corruption
 fixtures deliberately drop the relevant trigger on disposable DBs only.
 Schema 5 remains supported. Expected 450 tests (11 new guards, 2 HTTP cases).
 DEV execution pending; no deployment. F04–F06 remain E7.7b.
+
+## E7.7b — service integrity corrections
+
+E7.7a DEV: 450 passed in 74.85s; 11 guards in 2.93s; 150 migration/startup
+cases in 51.48s; Ruff/ty and wheel checks passed.
+F04: use shared classification helper and recheck plan kind and absent existing
+ID after insertion; caller must roll back on failure. F05: recheck occupied
+sequence for incoming v2 SESSION_CONFLICT inside registry transaction.
+F06: automatic closure time is max(now, detected_at); manual resolution retains
+strict chronology check. Ten new test cases expected (460 total).
+No schema changes; migration failure on inconsistent history remains a separate
+acceptance requirement. DEV execution pending; no deployment.

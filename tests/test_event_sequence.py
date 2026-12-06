@@ -3,7 +3,8 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
 import pytest
@@ -18,7 +19,11 @@ from mta_project.maintenance.migrations import (
 from mta_project.models import DeviceEvent
 from mta_project.services import conflicts
 from mta_project.services.event_classifier import EventDecision, classify_v2
-from mta_project.services.event_normalizer import canonical_json, parse_json
+from mta_project.services.event_normalizer import (
+    canonical_json,
+    canonical_v2,
+    parse_json,
+)
 from mta_project.services.event_sequence import (
     MAX_EVENT_SEQUENCE,
     MAX_SAFE_INTEGER,
@@ -890,3 +895,91 @@ def test_e77a_closed_gap_immutable(sequence_conn, statement):
         conn.execute(statement)
     _accept(conn, 101)
     assert conn.execute("SELECT * FROM event_sequence_gaps").fetchall() == before
+
+
+@pytest.mark.parametrize(("previous", "number", "wrong_kind"), [
+    (None, 100, SequenceKind.NEXT),
+    (100, 101, SequenceKind.FIRST),
+    (100, 105, SequenceKind.NEXT),
+    (100, 98, SequenceKind.GAP),
+])
+def test_e77b_invalid_plan(sequence_conn, previous, number, wrong_kind):
+    conn = sequence_conn
+    if previous is not None:
+        _accept(conn, previous)
+    before = conn.execute("SELECT * FROM events").fetchall()
+    with pytest.raises(ValueError, match="Invalid sequence plan"), conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(number)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        event_id = _insert(cur, "MTA-001", meta)
+        record_sequence(cur, replace(plan, kind=wrong_kind), event_id, NOW)
+    assert conn.execute("SELECT * FROM events").fetchall() == before
+    assert conn.execute("SELECT COUNT(*) FROM event_sequence_gaps").fetchone() == (0,)
+    _accept(conn, number)
+
+
+def test_e77b_unexpected_existing_id(sequence_conn):
+    conn = sequence_conn
+    with pytest.raises(ValueError, match="Invalid sequence plan"), conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(100)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        event_id = _insert(cur, "MTA-001", meta)
+        record_sequence(cur, replace(plan, existing_event_id=event_id), event_id, NOW)
+    assert conn.execute("SELECT COUNT(*) FROM events WHERE api_version=2").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("offset", [-300, 0, 300])
+def test_e77b_recovery_clock(sequence_conn, offset):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 102)
+    now = NOW + timedelta(seconds=offset)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(101)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        record_sequence(cur, plan, _insert(cur, "MTA-001", meta), now)
+    with closing(conn.cursor()) as cur:
+        gap = list_gaps(cur, "MTA-001")[0]
+        assert gap.status == "RECOVERED" and gap.remaining_count == 0
+        assert gap.closed_at is not None
+        assert datetime.fromisoformat(gap.closed_at) == max(NOW, now)
+
+
+@pytest.mark.parametrize("number", [100, 102])
+def test_e77b_session_priority(sequence_registry, number):
+    conn = sequence_registry
+    source_id = "MTA-001-E0000000101"
+    data = {"product_id": "COLA", "price": 150, "payment": "SUCCESS", "dispense": "SUCCESS"}
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(101)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        cur.execute(
+            "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data, "
+            "api_version, event_seq, boot_id, boot_seq, uptime_ms) "
+            "VALUES (?, 'MTA-001', 'SALE', 'S101', ?, ?, 2, 101, ?, 1, 0)",
+            (source_id, NOW.isoformat(), canonical_json(data), meta.boot_id),
+        )
+        cur.execute(
+            "INSERT INTO sales (event_id, device_id, session_id, product_id, price, payment, dispense, sold_at) "
+            "VALUES (?, 'MTA-001', 'S101', 'COLA', 150, 'SUCCESS', 'SUCCESS', ?)",
+            (source_id, NOW.isoformat()),
+        )
+        record_sequence(cur, plan, source_id, NOW)
+    original = canonical_v2(source_id, "MTA-001", "SALE", "S101", NOW, data, _metadata(101))
+    incoming_id = "OTHER-ID" if number == 100 else _metadata(number).event_id("MTA-001")
+    incoming = canonical_v2(incoming_id, "MTA-001", "SALE", "S101", NOW, data, _metadata(number))
+    tables = ("events", "sales", "inventory", "event_sequence_gaps")
+    before = [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables]
+    if number == 100:
+        with pytest.raises(ValueError, match="classification"):
+            conflicts.register_conflict("SESSION_CONFLICT", original, incoming)
+        assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+        assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (0,)
+    else:
+        assert conflicts.register_conflict("SESSION_CONFLICT", original, incoming) > 0
+        assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("SESSION_CONFLICT",)
+    assert [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables] == before

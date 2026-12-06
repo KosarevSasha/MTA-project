@@ -79,15 +79,17 @@ def plan_sequence(cur: sqlite3.Cursor, device_id: str, metadata: SequenceMetadat
     ).fetchone()[0]
     if occupied is not None:
         return SequencePlan(device_id, number, SequenceKind.OCCUPIED, previous, occupied[0])
+    return SequencePlan(device_id, number, _sequence_kind(number, previous), previous)
+
+
+def _sequence_kind(number: int, previous: int | None) -> SequenceKind:
     if previous is None:
-        kind = SequenceKind.FIRST
-    elif number == previous + 1:
-        kind = SequenceKind.NEXT
-    elif number > previous + 1:
-        kind = SequenceKind.GAP
-    else:
-        kind = SequenceKind.LATE
-    return SequencePlan(device_id, number, kind, previous)
+        return SequenceKind.FIRST
+    if number == previous + 1:
+        return SequenceKind.NEXT
+    if number > previous + 1:
+        return SequenceKind.GAP
+    return SequenceKind.LATE
 
 
 def record_sequence(cur: sqlite3.Cursor, plan: SequencePlan, event_id: str, detected_at: datetime):
@@ -109,6 +111,8 @@ def record_sequence(cur: sqlite3.Cursor, plan: SequencePlan, event_id: str, dete
     ).fetchone()[0]
     if previous != plan.previous_max:
         raise ValueError("Sequence plan is stale")
+    if plan.kind != _sequence_kind(plan.event_seq, previous) or plan.existing_event_id is not None:
+        raise ValueError("Invalid sequence plan classification")
     if plan.gap is not None:
         cur.execute(
             "INSERT INTO event_sequence_gaps "
@@ -194,7 +198,7 @@ def _recover_gap(cur: sqlite3.Cursor, device_id: str, number: int, now: datetime
     if gap.remaining_count == 0:
         cur.execute(
             "UPDATE event_sequence_gaps SET status='RECOVERED', closed_at=? WHERE gap_id=?",
-            (_closure_time(gap, now), gap.gap_id),
+            (to_db_time(max(now, datetime.fromisoformat(gap.detected_at))), gap.gap_id),
         )
     else:
         cur.execute(
