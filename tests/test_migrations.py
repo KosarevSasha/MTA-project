@@ -707,10 +707,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3]
-    assert apply_pending(historical, backup) == [2, 3]
+    assert plan(historical) == [2, 3, 4]
+    assert apply_pending(historical, backup) == [2, 3, 4]
     assert inspect(backup) == 1
-    assert inspect(historical) == 3
+    assert inspect(historical) == 4
     with closing(sqlite3.connect(historical)) as conn:
         after = capture(conn)
         assert {name: after[name] for name in before} == before
@@ -794,3 +794,36 @@ def test_conflict_history_replacement_refused(conflict_db, recursive):
             "VALUES (1,'OPEN','UNDER_REVIEW','2026-12-06T10:00:00.000000Z','ENGINEER')"
         )
     assert conflict_db.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("empty_sales", [False, True])
+def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, empty_sales):
+    from mta_project.maintenance.integrity import capture
+
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        assert _insert_sale(conn, "MTA-001", "OLD", "OLD", 130) == 130
+        conn.execute("DELETE FROM sales WHERE sale_id=130")
+        if empty_sales:
+            conn.execute("DELETE FROM sales")
+        before = capture(conn)
+    apply_baseline(historical, tmp_path / "baseline.db")
+    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4]
+    assert inspect(historical) == 4
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        after = capture(conn)
+        assert {name: after[name] for name in before} == before
+        assert conn.execute("SELECT seq FROM sqlite_sequence WHERE name='sales'").fetchone() == (130,)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-002')")
+        session = "S1"
+        if empty_sales:
+            assert _insert_sale(conn, "MTA-001", "NEW1", session) == 131
+        expected = 132 if empty_sales else 131
+        assert _insert_sale(conn, "MTA-002", "NEW2", session) == expected
+        with pytest.raises(sqlite3.IntegrityError):
+            _insert_sale(conn, "MTA-002", "DUP2", session)
+        assert conn.execute(
+            "SELECT COUNT(*) FROM sales WHERE session_id=?", (session,),
+        ).fetchone() == (2,)

@@ -194,7 +194,7 @@ def test_conflict_schema_starts(tmp_path, monkeypatch):
     path = tmp_path / "operational.db"
     _legacy(path)
     apply_baseline(path, tmp_path / "baseline.db")
-    assert apply_pending(path, tmp_path / "before-v2.db") == [2, 3]
+    assert apply_pending(path, tmp_path / "before-v2.db") == [2, 3, 4]
     before = path.read_bytes()
     _check_startup(path, monkeypatch, ready=True)
     assert path.read_bytes() == before

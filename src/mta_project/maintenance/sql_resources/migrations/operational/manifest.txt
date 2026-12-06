@@ -2,3 +2,5 @@
 002_event_conflicts.sql
 003_conflict_history_guard.schema.sql
 003_conflict_history_guard.sql
+004_sale_session_scope.schema.sql
+004_sale_session_scope.sql

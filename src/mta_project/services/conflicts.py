@@ -76,8 +76,8 @@ def _history(conn, conflict_id, old_status, now):
 
 def _require_schema(conn):
     version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    if version not in {2, 3}:
-        raise sqlite3.OperationalError("Conflict registry requires schema 2 or 3")
+    if version not in {2, 3, 4}:
+        raise sqlite3.OperationalError("Conflict registry requires schema 2 or later supported version")
 
 
 def register_conflict(conflict_type: str, original: str, incoming: str) -> int:

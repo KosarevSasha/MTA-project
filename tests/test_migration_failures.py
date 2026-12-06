@@ -405,7 +405,7 @@ def test_post_commit_cleanup_failure_preserves_commit(lab, tmp_path, monkeypatch
     assert migrations.inspect(backup, root=root) == 1
 
 
-@pytest.mark.parametrize("version", [0, 1, 2, 3])
+@pytest.mark.parametrize("version", [0, 1, 2, 3, 4])
 def test_http_conflict_schema_compatibility(tmp_path, version):
     path = tmp_path / "compat.db"
     with closing(sqlite3.connect(path)) as conn, conn:
