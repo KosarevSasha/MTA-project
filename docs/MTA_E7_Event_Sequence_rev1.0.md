@@ -62,3 +62,15 @@ Read helpers provide device-scoped paginated results and per-gap progress.
 No external operator endpoint, no schema changes; direct SQL status changes
 are not fully protected by schema 5. Eight new tests; expected total 376.
 DEV execution pending.
+
+## E7.5.1 — internal v2 canonicalization
+
+SE23–SE30 approved. E7.4 DEV: 376 passed in 59.71s; 29 targeted in 2.40s;
+Ruff and ty clean. Add canonical_v2, canonical_stored_v2 and compare_v2 for
+known-time schema-5 events. Include boot and sequence metadata, exclude server
+receipt time; preserve v1 functions. Safe noncanonical incoming IDs can be
+compared but stored v2 IDs must be canonical. Cross-version comparison is not
+identical. No wire API, no conflict registry changes or acceptance of new v2
+events yet. Unknown-time semantics deferred to E8. Original API v2 specification
+was not available for reinspection; this is an internal representation only.
+Sixteen new test cases expected (392 total); DEV execution pending.

@@ -1,4 +1,4 @@
-"""Deterministic comparison of operational event payloads (E4, API v1)."""
+"""Deterministic comparison of operational event payloads (E4, E7; API v1 and v2)."""
 
 import hashlib
 import json
@@ -8,6 +8,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
+from mta_project.services.event_sequence import SequenceMetadata
 from mta_project.time_utils import to_db_time
 
 
@@ -116,5 +117,68 @@ def compare_v1(incoming: str, stored) -> Comparison:
     try:
         original = canonical_stored_v1(stored)
     except (ValueError, TypeError, OverflowError, RecursionError):
+        return Comparison.UNCOMPARABLE
+    return Comparison.IDENTICAL if incoming == original else Comparison.CONFLICT
+
+
+def canonical_v2(
+    event_id: str, device_id: str, event_type: str, session_id: str | None,
+    created_at: datetime, data: dict, metadata: SequenceMetadata,
+) -> str:
+    """Internal schema-5 representation for events with known occurrence time.
+
+    A safe but noncanonical ID can be compared before format rejection (SE27).
+    Authentication and business validation belong to the caller.
+    """
+    for value, maximum in ((device_id, 64), (event_id, 76)):
+        if not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]+", value) is None:
+            raise ValueError("Invalid event identity")
+        if len(value) > maximum:
+            raise ValueError("Event identity exceeds supported length")
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        raise ValueError("Event time must include timezone")
+    if not isinstance(data, dict):
+        raise TypeError("Event data must be an object")
+    return canonical_json({
+        "api_version": 2,
+        "event_id": event_id,
+        "device_id": device_id,
+        "event_type": event_type,
+        "session_id": session_id,
+        "created_at": to_db_time(created_at),
+        "data": data,
+        "event_seq": metadata.event_seq,
+        "boot_id": metadata.boot_id,
+        "boot_seq": metadata.boot_seq,
+        "uptime_ms": metadata.uptime_ms,
+    })
+
+
+def canonical_stored_v2(stored) -> str:
+    if type(stored["api_version"]) is not int or stored["api_version"] != 2:
+        raise ValueError("Expected stored v2 event")
+    metadata = SequenceMetadata(
+        stored["event_seq"], stored["boot_id"], stored["boot_seq"], stored["uptime_ms"],
+    )
+    if stored["event_id"] != metadata.event_id(stored["device_id"]):
+        raise ValueError("Invalid stored event identity")
+    validate_time_text(stored["created_at"])
+    return canonical_v2(
+        stored["event_id"], stored["device_id"], stored["event_type"],
+        stored["session_id"], datetime.fromisoformat(stored["created_at"]),
+        json.loads(stored["data"], object_pairs_hook=_unique_object,
+                   parse_constant=_reject_constant, parse_float=_checked_float),
+        metadata,
+    )
+
+
+def compare_v2(incoming: str, stored) -> Comparison:
+    """Compare a trusted canonical v2 payload against a schema-5 row."""
+    try:
+        version = stored["api_version"]
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("Unknown stored protocol version")
+        original = canonical_stored_v1(stored) if version == 1 else canonical_stored_v2(stored)
+    except (ValueError, TypeError, OverflowError, RecursionError, KeyError, IndexError):
         return Comparison.UNCOMPARABLE
     return Comparison.IDENTICAL if incoming == original else Comparison.CONFLICT
