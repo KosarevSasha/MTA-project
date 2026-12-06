@@ -203,7 +203,7 @@ def historical(legacy):
             event_id = f"E{index}"
             session_id = f"S{index}"
             conn.execute(
-                "INSERT INTO events VALUES (?, 'MTA-001', 'SALE', ?, "
+                "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data) VALUES (?, 'MTA-001', 'SALE', ?, "
                 "'2026-12-05T10:00:00Z', '{}')",
                 (event_id, session_id),
             )
@@ -215,7 +215,7 @@ def historical(legacy):
                 (session_id, price, event_id),
             )
         conn.execute(
-            "INSERT INTO events VALUES ('F1', 'MTA-001', 'ERROR_SET', NULL, "
+            "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data) VALUES ('F1', 'MTA-001', 'ERROR_SET', NULL, "
             "'2026-12-05T10:00:00Z', '{}')"
         )
         conn.execute(
@@ -351,7 +351,7 @@ def test_rebuild_parent_preserves_children(historical, tmp_path, migration_root)
             "SELECT seq FROM sqlite_sequence WHERE name = 'sales'"
         ).fetchone() == (130,)
         conn.execute(
-            "INSERT INTO events VALUES ('NEW', 'MTA-001', 'LOAD', NULL, NULL, '{}')"
+            "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data) VALUES ('NEW', 'MTA-001', 'LOAD', NULL, NULL, '{}')"
         )
 
 
@@ -427,7 +427,7 @@ CREATE INDEX sales_device_time ON sales (device_id, sold_at DESC);
 
 def _insert_sale(conn, device, event, session, sale_id=None):
     conn.execute(
-        "INSERT INTO events VALUES (?, ?, 'SALE', ?, "
+        "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data) VALUES (?, ?, 'SALE', ?, "
         "'2026-12-05T10:00:00Z', '{}')",
         (event, device, session),
     )
@@ -699,7 +699,7 @@ def test_text_report_does_not_claim_failed_commit(historical, tmp_path, migratio
 
 
 def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
-    from mta_project.maintenance.integrity import capture
+    from mta_project.maintenance.integrity import capture, differences
 
     apply_baseline(historical, tmp_path / "baseline.db")
     with closing(sqlite3.connect(historical)) as conn:
@@ -707,13 +707,13 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4]
-    assert apply_pending(historical, backup) == [2, 3, 4]
+    assert plan(historical) == [2, 3, 4, 5]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5]
     assert inspect(backup) == 1
-    assert inspect(historical) == 4
+    assert inspect(historical) == 5
     with closing(sqlite3.connect(historical)) as conn:
+        assert not differences(conn, before)
         after = capture(conn)
-        assert {name: after[name] for name in before} == before
         assert after["event_conflicts"].count == 0
         assert after["event_conflict_history"].count == 0
         assert conn.execute("SELECT * FROM schema_migrations WHERE version=1").fetchall() == ledger
@@ -798,7 +798,7 @@ def test_conflict_history_replacement_refused(conflict_db, recursive):
 
 @pytest.mark.parametrize("empty_sales", [False, True])
 def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, empty_sales):
-    from mta_project.maintenance.integrity import capture
+    from mta_project.maintenance.integrity import capture, differences
 
     with closing(sqlite3.connect(historical)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
@@ -808,12 +808,11 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
             conn.execute("DELETE FROM sales")
         before = capture(conn)
     apply_baseline(historical, tmp_path / "baseline.db")
-    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4]
-    assert inspect(historical) == 4
+    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4, 5]
+    assert inspect(historical) == 5
     with closing(sqlite3.connect(historical)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
-        after = capture(conn)
-        assert {name: after[name] for name in before} == before
+        assert not differences(conn, before)
         assert conn.execute("SELECT seq FROM sqlite_sequence WHERE name='sales'").fetchone() == (130,)
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-002')")
@@ -827,3 +826,113 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
         assert conn.execute(
             "SELECT COUNT(*) FROM sales WHERE session_id=?", (session,),
         ).fetchone() == (2,)
+
+
+@pytest.fixture
+def sequence_db(historical, tmp_path):
+    apply_baseline(historical, tmp_path / "baseline.db")
+    apply_pending(historical, tmp_path / "before.db")
+    assert inspect(historical) == 5
+    with closing(sqlite3.connect(historical)) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        with conn:
+            conn.execute("INSERT INTO devices (device_id) VALUES ('MTA-002')")
+        yield conn
+
+
+def _insert_sequence(conn, number, device="MTA-001", **changes):
+    values = {
+        "event_id": f"{device}-E{number:010d}" if isinstance(number, int) else "INVALID",
+        "device_id": device, "event_type": "LOAD", "created_at": "2026-12-06T08:00:00Z",
+        "data": "{}", "api_version": 2, "event_seq": number, "boot_id": "a" * 32,
+        "boot_seq": 1, "uptime_ms": 0,
+    }
+    values.update(changes)
+    conn.execute(
+        f"INSERT INTO events ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+        tuple(values.values()),
+    )
+
+
+@pytest.mark.parametrize("number", [0, -1, 10000000000, 1.5])
+def test_sequence_invalid_number(sequence_db, number):
+    with pytest.raises(sqlite3.IntegrityError), sequence_db:
+        _insert_sequence(sequence_db, number)
+
+
+@pytest.mark.parametrize("changes", [
+    {"api_version": 1},
+    {"event_seq": None},
+    {"boot_id": None},
+    {"boot_id": "G" * 32},
+    {"boot_seq": 0},
+    {"boot_seq": 9007199254740992},
+    {"uptime_ms": -1},
+    {"uptime_ms": 9007199254740992},
+    {"event_id": "WRONG"},
+])
+def test_sequence_invalid_metadata(sequence_db, changes):
+    with pytest.raises(sqlite3.IntegrityError), sequence_db:
+        _insert_sequence(sequence_db, 1, **changes)
+
+
+def test_sequence_boundaries_and_scope(sequence_db):
+    with sequence_db:
+        _insert_sequence(sequence_db, 1)
+        _insert_sequence(sequence_db, 9999999999)
+        _insert_sequence(sequence_db, 1, "MTA-002")
+    with pytest.raises(sqlite3.IntegrityError), sequence_db:
+        _insert_sequence(sequence_db, 1)
+    assert sequence_db.execute(
+        "SELECT COUNT(*) FROM events WHERE event_seq IS NOT NULL"
+    ).fetchone() == (3,)
+
+
+def test_sequence_legacy_defaults(sequence_db):
+    assert sequence_db.execute(
+        "SELECT DISTINCT api_version, event_seq, boot_id, boot_seq, uptime_ms FROM events"
+    ).fetchall() == [(1, None, None, None, None)]
+
+
+def _insert_gap(conn, **changes):
+    values = {
+        "device_id": "MTA-001", "seq_from": 2, "seq_to": 9,
+        "detected_at": "2026-12-06T08:00:00Z",
+        "detected_by_event_id": "MTA-001-E0000000010", "status": "OPEN",
+    }
+    values.update(changes)
+    conn.execute(
+        f"INSERT INTO event_sequence_gaps ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+        tuple(values.values()),
+    )
+
+
+@pytest.mark.parametrize("changes", [
+    {"seq_from": 0}, {"seq_from": 10}, {"seq_to": 10000000000},
+    {"seq_from": 2.5}, {"status": "INVALID"}, {"device_id": "MTA-002"},
+    {"detected_by_event_id": "missing"}, {"status": "RESOLVED"},
+    {"closed_at": "2026-12-06T09:00:00Z"},
+])
+def test_sequence_gap_invalid(sequence_db, changes):
+    with sequence_db:
+        _insert_sequence(sequence_db, 10)
+    with pytest.raises(sqlite3.IntegrityError), sequence_db:
+        _insert_gap(sequence_db, **changes)
+
+
+def test_sequence_gap_preservation(sequence_db):
+    with sequence_db:
+        _insert_sequence(sequence_db, 10)
+        _insert_gap(sequence_db)
+    for sql in (
+        "UPDATE event_sequence_gaps SET seq_from=3",
+        "DELETE FROM event_sequence_gaps",
+        "INSERT OR REPLACE INTO event_sequence_gaps SELECT * FROM event_sequence_gaps",
+    ):
+        with pytest.raises(sqlite3.IntegrityError), sequence_db:
+            sequence_db.execute(sql)
+    with pytest.raises(sqlite3.IntegrityError), sequence_db:
+        _insert_gap(sequence_db, seq_from=3)
+    assert sequence_db.execute(
+        "SELECT seq_from, seq_to, status FROM event_sequence_gaps"
+    ).fetchall() == [(2, 9, "OPEN")]

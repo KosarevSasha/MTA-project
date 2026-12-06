@@ -405,7 +405,7 @@ def test_post_commit_cleanup_failure_preserves_commit(lab, tmp_path, monkeypatch
     assert migrations.inspect(backup, root=root) == 1
 
 
-@pytest.mark.parametrize("version", [0, 1, 2, 3, 4])
+@pytest.mark.parametrize("version", [0, 1, 2, 3, 4, 5])
 def test_http_conflict_schema_compatibility(tmp_path, version):
     path = tmp_path / "compat.db"
     with closing(sqlite3.connect(path)) as conn, conn:
@@ -457,7 +457,7 @@ def test_http_conflict_schema_compatibility(tmp_path, version):
             ).fetchone() == (0,)
 
 
-@pytest.mark.parametrize("version", [0, 1, 2, 3, 4])
+@pytest.mark.parametrize("version", [0, 1, 2, 3, 4, 5])
 def test_http_sale_session_schema_compatibility(tmp_path, version):
     from virtualmta import VirtualMTA
 
@@ -503,18 +503,18 @@ def test_http_sale_session_schema_compatibility(tmp_path, version):
         assert first.post(endpoint, duplicate) == expected
         cross = {**original, "device_id": "MTA-002", "event_id": "E6-CROSS"}
         status, answer = second.post(endpoint, cross)
-        assert status == (200 if version == 4 else 400)
-        if version == 4:
+        assert status == (200 if version >= 4 else 400)
+        if version >= 4:
             assert answer["status"] == "accepted"
         else:
             assert "status" not in answer
     assert migrations.inspect(path) == version
     with closing(sqlite3.connect(path)) as conn:
-        count = 2 if version == 4 else 1
+        count = 2 if version >= 4 else 1
         assert conn.execute("SELECT COUNT(*), SUM(price) FROM sales").fetchone() == (count, 150 * count)
         assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (count,)
         assert conn.execute("SELECT quantity FROM inventory ORDER BY device_id").fetchall() == [
-            (6,), (6 if version == 4 else 7,),
+            (6,), (6 if version >= 4 else 7,),
         ]
         if version >= 2:
             assert conn.execute(

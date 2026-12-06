@@ -1,0 +1,25 @@
+# E7 Event Sequence — rev 1.0
+
+SE1–SE22 approved 2026-12-06. E6 checkpoint 52df891; 319 DEV tests.
+DB1/DB4/DB5 and API v2 P2: event_seq integer 1..9999999999; canonical ID
+device_id + '-E' + ten digits; boot_id 32 lowercase hex; boot_seq 1..2^53-1;
+uptime_ms 0..2^53-1. V1 limits remain unchanged. V2 validation must reject
+bool and numeric strings before SQLite affinity conversion.
+
+E7.2: schema 5 adds api_version (default 1), event_seq, boot_id, boot_seq,
+uptime_ms (legacy NULL). Cross-field checks enforce v1/v2 metadata completeness
+and canonical stored v2 ID. Partial unique index per device. Gap table retains
+original inclusive bounds, source event and closure metadata. Source must be
+same device and sequence seq_to+1; overlap, deletion and identity edits refused.
+Automatic RECOVERED uses closed_at without operator fields; RESOLVED requires
+operator and note. Status transitions and recovery counts belong to E7.3/4,
+not SQL alone. No separate max or recovery counters. No inferred legacy numbers.
+No time-field migration until E8. V2 ingestion not enabled.
+Conflict registry schema compatibility extended to 5; v2 payload support
+and sequence conflict policy deferred to E7.5. Canonical ID rules imply a
+different ID for the same sequence is noncanonical; conflict classification
+before rejection must be explicitly tested in E7.5.
+
+Tests preserve existing columns via integrity.differences, not equality of
+snapshots with newly added columns. No changes to migrations 001–004.
+No PROD changes. DEV execution pending.

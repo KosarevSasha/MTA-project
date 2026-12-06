@@ -4,3 +4,5 @@
 003_conflict_history_guard.sql
 004_sale_session_scope.schema.sql
 004_sale_session_scope.sql
+005_event_sequence.schema.sql
+005_event_sequence.sql

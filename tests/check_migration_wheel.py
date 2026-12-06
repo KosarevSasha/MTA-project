@@ -30,9 +30,9 @@ with sqlite3.connect(path) as conn:
 assert m.inspect(path) == 0
 assert m.apply_baseline(path, Path('backup.db'))
 assert m.inspect(path) == 1
-assert m.plan(path) == [2, 3, 4]
-assert m.apply_pending(path, Path('before-v2.db')) == [2, 3, 4]
-assert m.inspect(path) == 4
+assert m.plan(path) == [2, 3, 4, 5]
+assert m.apply_pending(path, Path('before-v2.db')) == [2, 3, 4, 5]
+assert m.inspect(path) == 5
 assert m.inspect(Path('before-v2.db')) == 1
 assert m.plan(path) == []
 print('Wheel resource smoke test passed')
