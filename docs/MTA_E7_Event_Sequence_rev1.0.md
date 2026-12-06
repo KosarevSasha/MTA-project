@@ -152,3 +152,17 @@ F06: automatic closure time is max(now, detected_at); manual resolution retains
 strict chronology check. Ten new test cases expected (460 total).
 No schema changes; migration failure on inconsistent history remains a separate
 acceptance requirement. DEV execution pending; no deployment.
+
+## E7.7c — repeat audit and acceptance tests
+
+E7.7b DEV: 460 passed in 77.31s; 10 targeted in 2.28s; 95 sequence tests
+in 14.96s; Ruff/ty passed. Review confirms F01–F06 corrections within the
+service contract. Schema 5 gap identity, overlap and delete guards complement
+schema 6 progress, terminal closure and v2 event guards. Direct insertion
+outside the sequence service is not a supported ingestion path; privileged
+DDL and disabled constraints are outside the SQL guard threat model.
+Add four packaged migration 5→6 tests: three inconsistent states rejected,
+one consistent partial gap preserved, with backup and ledger verification.
+Expected total 464; DEV execution pending. No new schema or service changes.
+Final acceptance and tag pending test evidence. API v2 integration, full
+protocol reconciliation and production deployment remain outside this acceptance.

@@ -1,5 +1,6 @@
 """Baseline registration must preserve the existing commercial history."""
 
+import shutil
 import sqlite3
 from contextlib import closing
 
@@ -966,3 +967,59 @@ def test_sequence_add_column_check_authorizer():
         assert conn.execute("PRAGMA writable_schema").fetchone() == (0,)
         assert conn.execute("SELECT * FROM events").fetchall() == [("legacy",)]
         assert [row[1] for row in conn.execute("PRAGMA table_info(events)")] == ["event_id"]
+
+
+@pytest.mark.parametrize("status", ["OPEN", "PARTIAL", "RECOVERED", "VALID"])
+def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
+    root = tmp_path / "schema5_resources"
+    shutil.copytree(RESOURCE_ROOT, root)
+    directory = root / "migrations" / "operational"
+    for script in directory.glob("006_*.sql"):
+        script.unlink()
+    apply_baseline(historical, tmp_path / "baseline.db", root=root)
+    assert apply_pending(historical, tmp_path / "before5.db", root=root) == [2, 3, 4, 5]
+    assert inspect(historical) == 5
+    with closing(sqlite3.connect(historical)) as conn, conn:
+        _insert_sequence(conn, 1)
+        _insert_sequence(conn, 10)
+        _insert_gap(conn)
+        if status in ("OPEN", "VALID"):
+            _insert_sequence(conn, 2)
+        if status == "VALID":
+            conn.execute("UPDATE event_sequence_gaps SET status='PARTIAL'")
+        elif status == "PARTIAL":
+            conn.execute("UPDATE event_sequence_gaps SET status='PARTIAL'")
+        elif status == "RECOVERED":
+            conn.execute(
+                "UPDATE event_sequence_gaps SET status='RECOVERED',closed_at='2026-12-06T09:00:00Z'"
+            )
+
+    def snapshot(path):
+        with closing(sqlite3.connect(path)) as conn:
+            return {
+                table: conn.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+                for table in (
+                    "events", "sales", "inventory", "device_errors", "event_sequence_gaps",
+                    "event_conflicts", "event_conflict_history", "schema_migrations", "sqlite_sequence",
+                )
+            }
+
+    before = snapshot(historical)
+    backup = tmp_path / "before6.db"
+    if status == "VALID":
+        assert apply_pending(historical, backup) == [6]
+        assert inspect(historical) == 6
+        after = snapshot(historical)
+        assert after.pop("schema_migrations")[:-1] == before["schema_migrations"]
+        assert after == {key: value for key, value in before.items() if key != "schema_migrations"}
+    else:
+        with pytest.raises(MigrationError, match="Gap status contradicts event history"):
+            apply_pending(historical, backup)
+        assert inspect(historical) == 5
+        assert snapshot(historical) == before
+        with closing(sqlite3.connect(historical)) as conn:
+            assert conn.execute(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE name='events_v2_update_guard'"
+            ).fetchone() == (0,)
+    assert inspect(backup) == 5
+    assert snapshot(backup) == before
