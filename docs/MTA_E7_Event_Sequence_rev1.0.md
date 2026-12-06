@@ -33,3 +33,18 @@ Permit only that read-only pragma; other PRAGMAs and transaction control
 remain denied. SQL migration files unchanged. Add regression verifying the
 ALTER succeeds inside the transaction, unsafe pragmas and COMMIT fail, and
 rollback restores original schema and data. Expected full regression 347.
+
+## E7.3 — sequence manager
+
+E7.2 DEV accepted: 347 passed in 61.44s; 28 migration tests in 4.33s;
+12 HTTP compatibility tests in 18.95s; Ruff/ty and wheel checks passed.
+SequenceMetadata validates strict integer types and boot metadata boundaries.
+plan_sequence reads existing sequence and maximum before event insertion;
+FIRST/NEXT/GAP/LATE/OCCUPIED classification. record_sequence verifies the
+inserted source and unchanged previous maximum, then creates one gap row.
+Caller owns BEGIN IMMEDIATE, event insertion, commercial effects, commit and
+rollback. SQLite in_transaction checks cannot prove the transaction mode;
+caller contract must enforce it. No API v2 endpoint or commercial integration.
+Late events do not update gap status until E7.4. Occupied classification does
+not yet compare payloads or register conflicts (E7.5). No migrations changed.
+21 new tests expected; full regression 368. DEV execution pending.
