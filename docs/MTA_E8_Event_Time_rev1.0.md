@@ -85,3 +85,8 @@ Historical malformed or reversed timestamps cause migration refusal, not repair.
 Schema 8 remains API-blocked. Old migration tests pinned to their target;
 commercial tests advance to 8. Five initial targeted cases; additional migration
 failure and concurrency tests pending. No production changes.
+
+Six additional E8.5.6 cases: migration preservation with populated/empty fault
+history, malformed historical time refusal, rebuild and COMMIT rollback, schema-8
+startup refusal. Expected 11 targeted new cases, 569 total; execution pending.
+Concurrency and consistent monitor snapshot tests still pending.

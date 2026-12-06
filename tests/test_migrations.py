@@ -1257,3 +1257,76 @@ def test_e824_failure_rolls_back(time_db, tmp_path, monkeypatch, phase):
     assert migrate_to_seven(time_db, tmp_path / "unused7.db") == []
     assert snapshot(time_db) == after
     assert not (tmp_path / "unused7.db").exists()
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_e856_migration_preserves_faults(time_db, tmp_path, empty):
+    from mta_project.maintenance.integrity import capture
+
+    assert migrate_to_seven(time_db, tmp_path / "before7.db") == [7]
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        if empty:
+            conn.execute("DELETE FROM device_errors")
+        else:
+            conn.execute("UPDATE device_errors SET occurred_at='2026-12-06T12:00:00+03:00'")
+        before = capture(conn)
+        counters = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
+        triggers = conn.execute(
+            "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
+        ).fetchall()
+    backup = tmp_path / "before8.db"
+    assert apply_pending(time_db, backup) == [8]
+    assert inspect(time_db) == 8
+    assert inspect(backup) == 7
+    for db in (time_db, backup):
+        with closing(sqlite3.connect(db)) as conn:
+            assert capture(conn) == before
+            assert conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall() == counters
+            assert conn.execute(
+                "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
+            ).fetchall() == triggers
+    assert apply_pending(time_db, tmp_path / "unused8.db") == []
+
+
+@pytest.mark.parametrize("phase", ["chronology", "rebuild", "commit"])
+def test_e856_migration_failure(time_db, tmp_path, monkeypatch, phase):
+    from mta_project.maintenance import migrations
+    from mta_project.maintenance.integrity import capture
+
+    assert migrate_to_seven(time_db, tmp_path / "before7.db") == [7]
+
+    def snapshot(db):
+        with closing(sqlite3.connect(db)) as conn:
+            return (
+                capture(conn),
+                conn.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall(),
+                conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall(),
+            )
+
+    if phase == "chronology":
+        with closing(sqlite3.connect(time_db)) as conn, conn:
+            conn.execute("UPDATE device_errors SET occurred_at='invalid'")
+    before = snapshot(time_db)
+    original = migrations._apply_one
+
+    def apply(conn, migration, *args):
+        if phase == "rebuild":
+            prefix = migration.sql.split("ALTER TABLE device_errors_new RENAME TO device_errors;", 1)[0]
+            migrations._execute_script(conn, prefix)
+            raise sqlite3.OperationalError("Injected rebuild failure")
+        original(conn, migration, *args)
+        if phase == "commit":
+            def authorizer(action, arg1, arg2, database, trigger):
+                if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_apply_one", apply)
+    backup = tmp_path / "failed8.db"
+    expected = MigrationError if phase == "chronology" else sqlite3.DatabaseError
+    with pytest.raises(expected):
+        apply_pending(time_db, backup)
+    assert inspect(time_db) == inspect(backup) == 7
+    assert snapshot(time_db) == snapshot(backup) == before
