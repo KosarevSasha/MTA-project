@@ -39,7 +39,7 @@ def timed_db(tmp_path, monkeypatch):
         conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
         conn.execute("INSERT INTO inventory (device_id,product_id,quantity) VALUES ('MTA-001','COLA',5)")
     apply_baseline(path, tmp_path / "baseline.db")
-    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7]
+    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8]
     monkeypatch.setenv("MTA_DB_PATH", str(path))
     monkeypatch.setattr(events, "server_received_at", lambda: RECEIPT)
     with closing(sqlite3.connect(path)) as conn:
@@ -295,3 +295,36 @@ def test_e855_monitor_read_only(timed_db):
     before = [timed_db.execute(f"SELECT * FROM {table}").fetchall() for table in tables]
     read_monitor("MTA-001", include_time_metadata=True)
     assert [timed_db.execute(f"SELECT * FROM {table}").fetchall() for table in tables] == before
+
+
+@pytest.mark.parametrize(("occurred", "cleared", "accepted"), [
+    ("2026-12-06T12:00:00+03:00", "2026-12-06T10:00:00.000000Z", True),
+    ("2026-12-06T08:00:00-03:00", "2026-12-06T10:00:00.000000Z", False),
+    ("2026-12-06T10:00:00.000001Z", "2026-12-06T10:00:00.000000Z", False),
+    ("2026-12-06T10:00:00.000001Z", "2026-12-06T10:00:00.000001Z", True),
+])
+def test_e856_fault_chronology(timed_db, occurred, cleared, accepted):
+    events.process_event(_fault_event("ERROR_SET", "F1"))
+    with timed_db:
+        timed_db.execute("UPDATE device_errors SET occurred_at=?", (occurred,))
+    clear = _fault_event("ERROR_CLEAR", "F2", timestamp=cleared)
+    if accepted:
+        assert events.process_event(clear)["status"] == "accepted"
+        assert timed_db.execute("SELECT occurred_at,cleared_at,status FROM device_errors").fetchone() == (
+            occurred, cleared, "CLEARED",
+        )
+    else:
+        with pytest.raises(HTTPException) as exc:
+            events.process_event(clear)
+        assert exc.value.status_code == 400
+        assert timed_db.execute("SELECT occurred_at,cleared_at,status FROM device_errors").fetchone() == (
+            occurred, None, "ACTIVE",
+        )
+        assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+
+
+def test_e856_sql_microsecond_guard(timed_db):
+    events.process_event(_fault_event("ERROR_SET", "F1", timestamp="2026-12-06T10:00:00.000001Z"))
+    events.process_event(_fault_event("ERROR_CLEAR", "F2", timestamp="2026-12-06T10:00:00.000002Z"))
+    with pytest.raises(sqlite3.IntegrityError), timed_db:
+        timed_db.execute("UPDATE device_errors SET cleared_at='2026-12-06T10:00:00.000000Z'")

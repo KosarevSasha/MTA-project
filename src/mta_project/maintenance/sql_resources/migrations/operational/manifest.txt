@@ -10,3 +10,5 @@
 006_sequence_integrity.sql
 007_event_time.schema.sql
 007_event_time.sql
+008_fault_chronology.schema.sql
+008_fault_chronology.sql

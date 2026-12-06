@@ -89,7 +89,7 @@ def _history(conn, conflict_id, old_status, now):
 
 def _require_schema(conn):
     version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    if version not in {2, 3, 4, 5, 6, 7}:
+    if version not in {2, 3, 4, 5, 6, 7, 8}:
         raise sqlite3.OperationalError("Conflict registry requires schema 2 or later supported version")
 
 
@@ -293,7 +293,7 @@ def resolve_conflict(
 def _verify_v2_conflict(conn, conflict_type: str, original: str, incoming: str):
     """Recheck the classification against durable history under the registry lock."""
     version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    if version not in {5, 6, 7}:
+    if version not in {5, 6, 7, 8}:
         raise sqlite3.OperationalError("V2 conflict registry requires schema 5")
     source = parse_json(original)
     event = parse_json(incoming)

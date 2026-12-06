@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from schema_fixtures import migrate_to_six
+from schema_fixtures import migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
@@ -709,10 +709,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4, 5, 6, 7]
-    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7]
+    assert plan(historical) == [2, 3, 4, 5, 6, 7, 8]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7, 8]
     assert inspect(backup) == 1
-    assert inspect(historical) == 7
+    assert inspect(historical) == 8
     with closing(sqlite3.connect(historical)) as conn:
         assert not differences(conn, before)
         after = capture(conn)
@@ -975,7 +975,7 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
     root = tmp_path / "schema5_resources"
     shutil.copytree(RESOURCE_ROOT, root)
     directory = root / "migrations" / "operational"
-    for version in ("006", "007"):
+    for version in ("006", "007", "008"):
         for script in directory.glob(f"{version}_*.sql"):
             script.unlink()
     apply_baseline(historical, tmp_path / "baseline.db", root=root)
@@ -1046,7 +1046,7 @@ def test_e82_preserve_time_history(time_db, tmp_path):
         before = capture(conn)
         counters = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before7.db"
-    assert apply_pending(time_db, backup) == [7]
+    assert migrate_to_seven(time_db, backup) == [7]
     assert inspect(time_db) == 7
     assert inspect(backup) == 6
     with closing(sqlite3.connect(time_db)) as conn:
@@ -1058,13 +1058,13 @@ def test_e82_preserve_time_history(time_db, tmp_path):
         assert conn.execute("SELECT status FROM device_errors").fetchall() == [("ACTIVE",)]
     with closing(sqlite3.connect(backup)) as conn:
         assert capture(conn) == before
-    assert apply_pending(time_db, tmp_path / "unused.db") == []
+    assert migrate_to_seven(time_db, tmp_path / "unused.db") == []
 
 
 @pytest.mark.parametrize("occurred", [None, "2026-12-06T08:00:00Z"])
 @pytest.mark.parametrize("cleared", [None, "2026-12-06T09:00:00Z"])
 def test_e82_unknown_fault_times(time_db, tmp_path, occurred, cleared):
-    apply_pending(time_db, tmp_path / "before7.db")
+    migrate_to_seven(time_db, tmp_path / "before7.db")
     with closing(sqlite3.connect(time_db)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         _insert_sequence(conn, 11, event_type="ERROR_SET", created_at=occurred, device_time=occurred)
@@ -1085,7 +1085,7 @@ def test_e82_unknown_fault_times(time_db, tmp_path, occurred, cleared):
 
 
 def test_e82_unknown_sale(time_db, tmp_path):
-    apply_pending(time_db, tmp_path / "before7.db")
+    migrate_to_seven(time_db, tmp_path / "before7.db")
     with closing(sqlite3.connect(time_db)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         _insert_sequence(conn, 11, event_type="SALE", created_at=None, device_time=None, session_id="NEW")
@@ -1108,7 +1108,7 @@ def test_e82_unknown_sale(time_db, tmp_path):
     "UPDATE device_errors SET cleared_at='2026-12-06T09:00:00Z'",
 ])
 def test_e82_guards(time_db, tmp_path, sql):
-    apply_pending(time_db, tmp_path / "before7.db")
+    migrate_to_seven(time_db, tmp_path / "before7.db")
     with closing(sqlite3.connect(time_db)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         with pytest.raises(sqlite3.IntegrityError), conn:
@@ -1128,7 +1128,7 @@ def test_e82_backfill_failure_rolls_back(time_db, tmp_path, monkeypatch):
     monkeypatch.setattr(migrations, "_validate_time_backfill", fail)
     backup = tmp_path / "before7.db"
     with pytest.raises(MigrationError, match="Injected time backfill failure"):
-        apply_pending(time_db, backup)
+        migrate_to_seven(time_db, backup)
     assert inspect(time_db) == inspect(backup) == 6
     for path in (time_db, backup):
         with closing(sqlite3.connect(path)) as conn:
@@ -1178,7 +1178,7 @@ def test_e824_populated_history(time_db, tmp_path, status):
             "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
         ).fetchall()
     backup = tmp_path / "before7.db"
-    assert apply_pending(time_db, backup) == [7]
+    assert migrate_to_seven(time_db, backup) == [7]
     assert inspect(time_db) == 7
     with closing(sqlite3.connect(time_db)) as conn:
         assert not differences(conn, before)
@@ -1196,7 +1196,7 @@ def test_e824_empty_high_water(time_db, tmp_path):
     with closing(sqlite3.connect(time_db)) as conn, conn:
         conn.execute("DELETE FROM sales")
         conn.execute("DELETE FROM device_errors")
-    assert apply_pending(time_db, tmp_path / "before7.db") == [7]
+    assert migrate_to_seven(time_db, tmp_path / "before7.db") == [7]
     with closing(sqlite3.connect(time_db)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         assert conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall() == [
@@ -1247,13 +1247,13 @@ def test_e824_failure_rolls_back(time_db, tmp_path, monkeypatch, phase):
     monkeypatch.setattr(migrations, "_apply_one", apply)
     backup = tmp_path / "failed7.db"
     with pytest.raises(sqlite3.DatabaseError):
-        apply_pending(time_db, backup)
+        migrate_to_seven(time_db, backup)
     assert inspect(time_db) == inspect(backup) == 6
     assert snapshot(time_db) == snapshot(backup) == before
     monkeypatch.setattr(migrations, "_apply_one", original)
-    assert apply_pending(time_db, tmp_path / "retry7.db") == [7]
+    assert migrate_to_seven(time_db, tmp_path / "retry7.db") == [7]
     assert inspect(time_db) == 7
     after = snapshot(time_db)
-    assert apply_pending(time_db, tmp_path / "unused7.db") == []
+    assert migrate_to_seven(time_db, tmp_path / "unused7.db") == []
     assert snapshot(time_db) == after
     assert not (tmp_path / "unused7.db").exists()

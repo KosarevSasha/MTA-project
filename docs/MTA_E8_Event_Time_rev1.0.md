@@ -74,3 +74,14 @@ and unknown-time subtotals, and a consistent read transaction. Existing v1 route
 and response fields/order remain unchanged; extended view uses registration order.
 Calendar-period reporting deferred; unknown sales are not assigned dates.
 Five new cases expected (558 total). E8-F01 remains blocking for schema-7 API.
+
+E8.5.5 DEV accepted at 528365a: 5 targeted in 1.72s, 22 commercial in
+5.21s, 558 full in 97.38s; Ruff/ty passed. TM31–TM36 approved.
+008 rebuilds only device_errors, retains status, indexes, FK and high-water.
+Canonical fixed-width UTC pairs retain exact SQL order CHECK. Mixed formats
+are checked by Time Utils in the service and schema-8 inspection/migration;
+raw SQL mixed-format writes can bypass chronological validation until inspection.
+Historical malformed or reversed timestamps cause migration refusal, not repair.
+Schema 8 remains API-blocked. Old migration tests pinned to their target;
+commercial tests advance to 8. Five initial targeted cases; additional migration
+failure and concurrency tests pending. No production changes.

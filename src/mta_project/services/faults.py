@@ -147,8 +147,8 @@ def apply_fault_projection(
             raise sqlite3.OperationalError("Invalid historical fault timestamp") from error
         if order == 1:
             raise ValueError("Invalid fault timestamps or constraints")
-        # Schema 7 still has its historical lexical CHECK; a valid instant may
-        # fail that CHECK for noncanonical legacy timestamps. Never rewrite history.
+        # Schema 8 permits mixed historical formats after semantic validation.
+        # Schema 7 retains its original lexical CHECK. Never rewrite history.
         cur.execute(
             "UPDATE device_errors SET cleared_at=?,clear_event_id=?,status='CLEARED' WHERE error_id=?",
             (occurrence, event_id, row[0]),

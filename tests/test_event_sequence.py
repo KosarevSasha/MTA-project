@@ -9,13 +9,12 @@ from threading import Barrier
 
 import pytest
 from fastapi import HTTPException
-from schema_fixtures import migrate_to_six
+from schema_fixtures import migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     apply_baseline,
-    apply_pending,
 )
 from mta_project.models import DeviceEvent
 from mta_project.services import conflicts
@@ -992,7 +991,7 @@ def e84_registry(sequence_conn, monkeypatch, tmp_path):
     path = tmp_path / "time-registry.db"
     with closing(sqlite3.connect(path)) as target:
         conn.backup(target)
-    assert apply_pending(path, tmp_path / "before7.db") == [7]
+    assert migrate_to_seven(path, tmp_path / "before7.db") == [7]
     monkeypatch.setenv("MTA_DB_PATH", str(path))
     with closing(sqlite3.connect(path)) as target:
         target.execute("PRAGMA foreign_keys = ON")

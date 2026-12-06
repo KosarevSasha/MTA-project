@@ -13,6 +13,7 @@ from pathlib import Path
 from mta_project.maintenance.integrity import capture, differences
 from mta_project.maintenance.locking import MaintenanceBusyError, maintenance_lock
 from mta_project.maintenance.reporting import MigrationReport, snapshot
+from mta_project.time_utils import compare_calendar_times
 
 BASELINE_VERSION = 1
 SERVER_VERSION = "v1.6-DIAG"
@@ -257,6 +258,8 @@ def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
         _validate_sequences(conn)
         if version >= 6:
             _validate_gap_progress(conn)
+        if version >= 8:
+            _validate_fault_chronology(conn)
         return version
 
 
@@ -333,6 +336,18 @@ def _validate_gap_progress(conn: sqlite3.Connection):
     ).fetchone()
     if invalid is not None:
         raise MigrationError("Gap status contradicts event history")
+
+
+def _validate_fault_chronology(conn: sqlite3.Connection):
+    for occurred, cleared in conn.execute(
+        "SELECT occurred_at,cleared_at FROM device_errors"
+    ):
+        try:
+            order = compare_calendar_times(occurred, cleared)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise MigrationError("Invalid historical fault timestamp") from error
+        if order == 1:
+            raise MigrationError("Historical fault chronology is reversed")
 
 
 def _validate_time_backfill(conn: sqlite3.Connection):
@@ -522,6 +537,9 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
     if migration.version == 7 and migration.name == "event_time":
         _validate_gap_progress(conn)
         _validate_time_backfill(conn)
+    if migration.version == 8 and migration.name == "fault_chronology":
+        _validate_gap_progress(conn)
+        _validate_fault_chronology(conn)
     _verify_preservation(conn, before)
     if _ledger(conn) != ledger_before:
         raise MigrationError("Migration ledger changed")

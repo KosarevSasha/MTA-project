@@ -8,14 +8,13 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException, Request
-from schema_fixtures import migrate_to_six
+from schema_fixtures import migrate_to_seven, migrate_to_six
 
 from mta_project.api.v1 import require_operational_schema
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     apply_baseline,
-    apply_pending,
 )
 from mta_project.mta_server import app, lifespan
 from mta_project.storage.operational import OperationalIdentityError, get_db_connection
@@ -205,7 +204,7 @@ def test_e82_schema7_startup_blocked(tmp_path, monkeypatch):
     path = tmp_path / "operational.db"
     _legacy(path)
     apply_baseline(path, tmp_path / "baseline.db")
-    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7]
+    assert migrate_to_seven(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7]
     before = path.read_bytes()
     _check_startup(path, monkeypatch, ready=False)
     assert path.read_bytes() == before
