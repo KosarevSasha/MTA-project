@@ -985,9 +985,7 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
         _insert_gap(conn)
         if status in ("OPEN", "VALID"):
             _insert_sequence(conn, 2)
-        if status == "VALID":
-            conn.execute("UPDATE event_sequence_gaps SET status='PARTIAL'")
-        elif status == "PARTIAL":
+        if status in ("VALID", "PARTIAL"):
             conn.execute("UPDATE event_sequence_gaps SET status='PARTIAL'")
         elif status == "RECOVERED":
             conn.execute(
