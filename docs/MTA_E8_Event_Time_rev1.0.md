@@ -16,3 +16,12 @@ E8.2.3 initial test package: pin legacy service fixtures to schema 6, test full
 packaged migration through 7, startup refusal, historical data and counters,
 unknown sale/fault times, E7 guards and injected backfill failure rollback.
 Additional MT coverage and audit remain pending. No runtime service changes.
+
+E8.2.3 first DEV run at e44310c: Ruff/ty passed; 16 targeted in 5.63s,
+170 migration/startup in 54.85s, 480 full in 92.65s, fresh wheel smoke passed.
+E8.2.4 static comparison: all ten E7 trigger definitions match 005/006 exactly
+in both 007 scripts. Seven additional cases cover populated closed faults,
+conflicts and all gap states, empty-table high-water marks, rebuild and COMMIT
+failure with retry and no-op. Expected total 487; execution pending.
+Legacy lexical chronology and receipt enforcement remain service adaptation
+work; schema 7 remains blocked for operational API. No PROD changes.

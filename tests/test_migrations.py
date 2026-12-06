@@ -1133,3 +1133,127 @@ def test_e82_backfill_failure_rolls_back(time_db, tmp_path, monkeypatch):
     for path in (time_db, backup):
         with closing(sqlite3.connect(path)) as conn:
             assert capture(conn) == before
+
+
+@pytest.mark.parametrize("status", ["OPEN", "PARTIAL", "RECOVERED", "RESOLVED"])
+def test_e824_populated_history(time_db, tmp_path, status):
+    from mta_project.maintenance.integrity import capture, differences
+
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute(
+            "INSERT INTO events (event_id,device_id,event_type,created_at,data) "
+            "VALUES ('F2','MTA-001','ERROR_CLEAR','2026-12-06T09:00:00Z','{}')"
+        )
+        conn.execute(
+            "UPDATE device_errors SET cleared_at='2026-12-06T09:00:00Z',clear_event_id='F2'"
+        )
+        conn.execute(
+            "INSERT INTO event_conflicts (device_id,conflict_type,event_id,original_event_id,"
+            "original_payload,incoming_payload,conflict_hash,first_seen_at,last_seen_at) "
+            "VALUES ('MTA-001','EVENT_ID_CONFLICT','E1','E1','{}','{}',?,"
+            "'2026-12-06T09:00:00Z','2026-12-06T09:00:00Z')",
+            ("a" * 64,),
+        )
+        conn.execute(
+            "INSERT INTO event_conflict_history (conflict_id,new_status,changed_at,changed_by) "
+            "VALUES (1,'OPEN','2026-12-06T09:00:00Z','SYSTEM')"
+        )
+        if status == "PARTIAL":
+            _insert_sequence(conn, 2)
+            conn.execute("UPDATE event_sequence_gaps SET status='PARTIAL'")
+        elif status == "RECOVERED":
+            for number in range(2, 10):
+                _insert_sequence(conn, number)
+            conn.execute(
+                "UPDATE event_sequence_gaps SET status='RECOVERED',closed_at='2026-12-06T09:00:00Z'"
+            )
+        elif status == "RESOLVED":
+            conn.execute(
+                "UPDATE event_sequence_gaps SET status='RESOLVED',closed_at='2026-12-06T09:00:00Z',"
+                "closed_by='ENGINEER',resolution_note='Reviewed history'"
+            )
+        before = capture(conn)
+        triggers = conn.execute(
+            "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
+        ).fetchall()
+    backup = tmp_path / "before7.db"
+    assert apply_pending(time_db, backup) == [7]
+    assert inspect(time_db) == 7
+    with closing(sqlite3.connect(time_db)) as conn:
+        assert not differences(conn, before)
+        assert conn.execute("SELECT status FROM device_errors").fetchall() == [("CLEARED",)]
+        assert conn.execute("SELECT status FROM event_sequence_gaps").fetchall() == [(status,)]
+        assert conn.execute(
+            "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
+        ).fetchall() == triggers
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    with closing(sqlite3.connect(backup)) as conn:
+        assert capture(conn) == before
+
+
+def test_e824_empty_high_water(time_db, tmp_path):
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        conn.execute("DELETE FROM sales")
+        conn.execute("DELETE FROM device_errors")
+    assert apply_pending(time_db, tmp_path / "before7.db") == [7]
+    with closing(sqlite3.connect(time_db)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        assert conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall() == [
+            ("device_errors", 200), ("sales", 100),
+        ]
+        conn.execute(
+            "INSERT INTO sales (session_id,device_id,product_id,price,payment,dispense,sold_at,event_id) "
+            "VALUES ('S1','MTA-001','COLA',100,'SUCCESS','SUCCESS','2026-12-05T10:00:00Z','E1')"
+        )
+        conn.execute(
+            "INSERT INTO device_errors (device_id,error_code,occurred_at,set_event_id) "
+            "VALUES ('MTA-001','TEST','2026-12-05T10:00:00Z','F1')"
+        )
+        assert conn.execute("SELECT sale_id FROM sales").fetchone() == (101,)
+        assert conn.execute("SELECT error_id FROM device_errors").fetchone() == (201,)
+
+
+@pytest.mark.parametrize("phase", ["rebuild", "commit"])
+def test_e824_failure_rolls_back(time_db, tmp_path, monkeypatch, phase):
+    from mta_project.maintenance import migrations
+    from mta_project.maintenance.integrity import capture
+
+    def snapshot(path):
+        with closing(sqlite3.connect(path)) as conn:
+            return (
+                capture(conn),
+                conn.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall(),
+                conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall(),
+            )
+
+    before = snapshot(time_db)
+    original = migrations._apply_one
+
+    def apply(conn, migration, *args):
+        if phase == "rebuild":
+            prefix = migration.sql.split("ALTER TABLE events_new RENAME TO events;", 1)[0]
+            migrations._execute_script(conn, prefix)
+            raise sqlite3.OperationalError("Injected rebuild failure")
+        original(conn, migration, *args)
+
+        def authorizer(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_apply_one", apply)
+    backup = tmp_path / "failed7.db"
+    with pytest.raises(sqlite3.DatabaseError):
+        apply_pending(time_db, backup)
+    assert inspect(time_db) == inspect(backup) == 6
+    assert snapshot(time_db) == snapshot(backup) == before
+    monkeypatch.setattr(migrations, "_apply_one", original)
+    assert apply_pending(time_db, tmp_path / "retry7.db") == [7]
+    assert inspect(time_db) == 7
+    after = snapshot(time_db)
+    assert apply_pending(time_db, tmp_path / "unused7.db") == []
+    assert snapshot(time_db) == after
+    assert not (tmp_path / "unused7.db").exists()
