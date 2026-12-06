@@ -10,7 +10,12 @@ import pytest
 from fastapi import HTTPException, Request
 
 from mta_project.api.v1 import require_operational_schema
-from mta_project.maintenance.migrations import BASELINE_FILES, ROOT, apply_baseline, apply_pending
+from mta_project.maintenance.migrations import (
+    BASELINE_FILES,
+    ROOT,
+    apply_baseline,
+    apply_pending,
+)
 from mta_project.mta_server import app, lifespan
 from mta_project.storage.operational import OperationalIdentityError, get_db_connection
 
