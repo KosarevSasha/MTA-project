@@ -41,6 +41,12 @@ class CommercialConflict(Exception):
         self.detail = detail
 
 
+def _has_v2_metadata(row: sqlite3.Row) -> bool:
+    # sqlite3.Row membership checks values, not column names.
+    columns = row.keys()
+    return "api_version" in columns
+
+
 def _verify_sale_consistency(cur: sqlite3.Cursor, original: str):
     """Check the persisted sale projection against its canonical source event."""
     source = parse_json(original)
@@ -100,7 +106,7 @@ def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
             raise ValueError("Invalid sale event linkage")
         original = (
             canonical_stored_v2(stored)
-            if "api_version" in stored.keys() and stored["api_version"] == 2
+            if _has_v2_metadata(stored) and stored["api_version"] == 2
             else canonical_stored_v1(stored)
         )
     except (ValueError, TypeError, OverflowError, RecursionError):
@@ -134,7 +140,7 @@ def process_event(event: DeviceEvent):
                 try:
                     original = (
                         canonical_stored_v2(stored)
-                        if "api_version" in stored.keys() and stored["api_version"] == 2
+                        if _has_v2_metadata(stored) and stored["api_version"] == 2
                         else canonical_stored_v1(stored)
                     )
                 except (ValueError, TypeError, OverflowError, RecursionError):
