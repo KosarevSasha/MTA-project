@@ -626,3 +626,206 @@ def test_v2_integration_unsupported_schema(sequence_registry):
     with pytest.raises(sqlite3.OperationalError, match="schema 5"):
         conflicts.register_classified_conflict(result)
     assert sequence_registry.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def _parallel_sequences(conn, requests):
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    barrier = Barrier(len(requests), timeout=10)
+
+    def send(item):
+        device, number = item
+        with closing(sqlite3.connect(path, timeout=10)) as worker:
+            worker.execute("PRAGMA foreign_keys = ON")
+            barrier.wait()
+            return _accept(worker, number, device)
+
+    with ThreadPoolExecutor(max_workers=len(requests)) as pool:
+        return list(pool.map(send, requests))
+
+
+@pytest.mark.parametrize("repeat", range(3))
+def test_e76_concurrent_delivery(sequence_conn, repeat):
+    conn = sequence_conn
+    start = 100 + repeat * 10
+    _accept(conn, start)
+    _parallel_sequences(conn, [("MTA-001", start + n) for n in (1, 2, 3, 4)])
+    assert conn.execute(
+        "SELECT event_seq FROM events WHERE event_seq IS NOT NULL ORDER BY event_seq"
+    ).fetchall() == [(start + n,) for n in range(5)]
+    with closing(conn.cursor()) as cur:
+        assert all(g.status == "RECOVERED" and g.remaining_count == 0 for g in list_gaps(cur, "MTA-001"))
+
+
+def test_e76_concurrent_gap_detection(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _parallel_sequences(conn, [("MTA-001", 105), ("MTA-001", 110)])
+    with closing(conn.cursor()) as cur:
+        gaps = list_gaps(cur, "MTA-001")
+        missing = {
+            n for gap in gaps for n in range(gap.seq_from, gap.seq_to + 1)
+            if n not in (105, 110)
+        }
+        assert missing == set(range(101, 110)) - {105}
+        assert sum(g.remaining_count for g in gaps) == 8
+
+
+def test_e76_concurrent_recovery(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 105)
+    _parallel_sequences(conn, [("MTA-001", n) for n in range(101, 105)])
+    with closing(conn.cursor()) as cur:
+        gap = list_gaps(cur, "MTA-001")[0]
+        assert (gap.status, gap.recovered_count, gap.remaining_count) == ("RECOVERED", 4, 0)
+
+
+def test_e76_resolution_race(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 102)
+    with closing(conn.cursor()) as cur:
+        gap_id = list_gaps(cur, "MTA-001")[0].gap_id
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    barrier = Barrier(2, timeout=10)
+
+    def recover():
+        with closing(sqlite3.connect(path, timeout=10)) as worker:
+            worker.execute("PRAGMA foreign_keys = ON")
+            barrier.wait()
+            _accept(worker, 101)
+
+    def resolve():
+        with closing(sqlite3.connect(path, timeout=10)) as worker, worker:
+            worker.execute("PRAGMA foreign_keys = ON")
+            barrier.wait()
+            worker.execute("BEGIN IMMEDIATE")
+            with closing(worker.cursor()) as cur:
+                try:
+                    resolve_gap(cur, gap_id, closed_by="engineer", resolution_note="Checked", now=NOW)
+                except ValueError as error:
+                    assert str(error) == "Gap already closed"
+                    return False
+                return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        recovery = pool.submit(recover)
+        resolution = pool.submit(resolve)
+        recovery.result()
+        resolved = resolution.result()
+    with closing(conn.cursor()) as cur:
+        gap = get_gap_progress(cur, gap_id)
+        assert gap is not None
+        assert gap.remaining_count == 0
+        assert gap.status == ("RESOLVED" if resolved else "RECOVERED")
+        assert gap.closed_by == ("engineer" if resolved else None)
+
+
+@pytest.mark.parametrize("operation", ["INSERT", "UPDATE"])
+def test_e76_gap_write_failure(sequence_conn, operation):
+    conn = sequence_conn
+    _accept(conn, 100)
+    if operation == "UPDATE":
+        _accept(conn, 103)
+    number = 103 if operation == "INSERT" else 101
+    with conn:
+        conn.execute(
+            f"CREATE TRIGGER fail_gap BEFORE {operation} ON event_sequence_gaps "
+            "BEGIN SELECT RAISE(ABORT, 'simulated gap failure'); END"
+        )
+    tables = ("events", "event_sequence_gaps")
+    before = [conn.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() for table in tables]
+    with pytest.raises(sqlite3.IntegrityError, match="simulated gap failure"):
+        _accept(conn, number)
+    assert [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables] == before
+    with conn:
+        conn.execute("DROP TRIGGER fail_gap")
+    _accept(conn, number)
+    with closing(conn.cursor()) as cur:
+        assert list_gaps(cur, "MTA-001")[0].status == ("OPEN" if operation == "INSERT" else "PARTIAL")
+
+
+def test_e76_commit_failure(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    with conn:
+        conn.execute("CREATE TABLE e76_parent (id INTEGER PRIMARY KEY)")
+        conn.execute(
+            "CREATE TABLE e76_child (id INTEGER REFERENCES e76_parent(id) DEFERRABLE INITIALLY DEFERRED)"
+        )
+        conn.execute(
+            "CREATE TRIGGER fail_gap_commit AFTER INSERT ON event_sequence_gaps "
+            "BEGIN INSERT INTO e76_child VALUES (1); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        _accept(conn, 105)
+    assert conn.execute("SELECT MAX(event_seq) FROM events").fetchone() == (100,)
+    for table in ("event_sequence_gaps", "e76_child"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
+    with conn:
+        conn.execute("DROP TRIGGER fail_gap_commit")
+    assert _accept(conn, 105).gap == (101, 104)
+
+
+def test_e76_multiple_devices(sequence_conn):
+    conn = sequence_conn
+    for device in ("MTA-001", "MTA-002"):
+        _accept(conn, 100, device)
+    _parallel_sequences(conn, [("MTA-001", 103), ("MTA-002", 105)])
+    _parallel_sequences(conn, [("MTA-001", 101), ("MTA-002", 102)])
+    with closing(conn.cursor()) as cur:
+        for device, maximum, missing in (("MTA-001", 103, 1), ("MTA-002", 105, 3)):
+            assert cur.execute("SELECT MAX(event_seq) FROM events WHERE device_id=?", (device,)).fetchone() == (
+                maximum,
+            )
+            assert sum(g.remaining_count for g in list_gaps(cur, device)) == missing
+
+
+def test_e76_reopen_database(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 104)
+    _accept(conn, 102)
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    with closing(sqlite3.connect(path)) as reopened:
+        reopened.execute("PRAGMA foreign_keys = ON")
+        with closing(reopened.cursor()) as cur:
+            assert list_gaps(cur, "MTA-001")[0].remaining_count == 2
+        _accept(reopened, 101)
+        _accept(reopened, 103)
+    with closing(conn.cursor()) as cur:
+        assert list_gaps(cur, "MTA-001")[0].status == "RECOVERED"
+
+
+def test_e76_mixed_sale_session(sequence_registry):
+    conn = sequence_registry
+    source_id = "MTA-001-E0000000101"
+    data = {"product_id": "COLA", "price": 150, "payment": "SUCCESS", "dispense": "SUCCESS"}
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(101)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        cur.execute(
+            "INSERT INTO events (event_id, device_id, event_type, session_id, created_at, data, "
+            "api_version, event_seq, boot_id, boot_seq, uptime_ms) "
+            "VALUES (?, 'MTA-001', 'SALE', 'S101', ?, ?, 2, 101, ?, 1, 0)",
+            (source_id, NOW.isoformat(), canonical_json(data), meta.boot_id),
+        )
+        cur.execute(
+            "INSERT INTO sales (event_id, device_id, session_id, product_id, price, payment, dispense, sold_at) "
+            "VALUES (?, 'MTA-001', 'S101', 'COLA', 150, 'SUCCESS', 'SUCCESS', ?)",
+            (source_id, NOW.isoformat()),
+        )
+        cur.execute("INSERT INTO inventory VALUES ('MTA-001','COLA',4)")
+        record_sequence(cur, plan, source_id, NOW)
+    tables = ("events", "sales", "inventory", "event_sequence_gaps")
+    before = [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables]
+    event = DeviceEvent(
+        event_id="LEGACY-RETRY", device_id="MTA-001", event_type="SALE",
+        session_id="S101", created_at=NOW, data=data,
+    )
+    with pytest.raises(HTTPException) as error:
+        process_event(event)
+    assert error.value.status_code == 409
+    assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("SESSION_CONFLICT",)
+    assert [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables] == before

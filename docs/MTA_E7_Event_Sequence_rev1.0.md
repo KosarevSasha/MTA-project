@@ -112,3 +112,16 @@ identifiers, accounting snapshots and schema gate. Expected total 425.
 Schema gate test deliberately alters only the disposable migration ledger.
 No API v2 endpoint, no changes to SQL migrations, no production deployment.
 DEV execution pending; full commercial v2 integration remains deferred.
+
+## E7.6 — concurrent and failure testing
+
+E7.5 DEV accepted: 425 passed in 64.72s; 13 targeted in 2.65s; Ruff/ty passed.
+Twelve new cases: three repeated concurrent contiguous deliveries, concurrent
+gap discovery, concurrent recovery, resolution race, gap INSERT/UPDATE failure
+with retry, deferred FK commit failure with retry, independent devices,
+reopening database connection, mixed historical v2 SALE and incoming v1 SALE.
+All use disposable schema-5 databases and caller-owned BEGIN IMMEDIATE.
+Sequence tests use synthetic event insertion, not a production v2 ingestion
+pipeline. Mixed SALE test uses actual v1 Event Service against a synthetic
+consistent v2 projection. No production code or migration changes.
+Expected regression 437; DEV execution pending.
