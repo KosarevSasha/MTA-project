@@ -1,4 +1,4 @@
-"""Sequence planning on disposable, explicitly migrated schema 5 databases."""
+"""Sequence planning on disposable, explicitly migrated schema 6 databases."""
 
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -350,6 +350,7 @@ def test_classification_uncomparable_history(sequence_conn, event_id):
     conn = sequence_conn
     _accept(conn, 100)
     with conn, closing(conn.cursor()) as cur:
+        cur.execute("DROP TRIGGER events_v2_update_guard")
         cur.execute("UPDATE events SET data=? WHERE event_seq=100", ('{"x":1,"x":2}',))
     with conn, closing(conn.cursor()) as cur:
         cur.execute("BEGIN IMMEDIATE")
@@ -461,6 +462,7 @@ def test_v2_registry_rechecks_source(sequence_registry):
     conn = sequence_registry
     result = _conflict_candidate(conn, event_id="OTHER-ID")
     with conn:
+        conn.execute("DROP TRIGGER events_v2_update_guard")
         conn.execute("UPDATE events SET data='{\"quantity\":3}' WHERE event_seq=100")
     with pytest.raises(ValueError, match="source changed"):
         conflicts.register_classified_conflict(result)
@@ -563,6 +565,7 @@ def test_v2_integration_v1_cannot_ack_v2(sequence_registry):
     conn = sequence_registry
     data = {"product_id": "COLA", "quantity": 2}
     with conn:
+        conn.execute("DROP TRIGGER events_v2_update_guard")
         conn.execute(
             "UPDATE events SET data=? WHERE event_seq=100", (canonical_json(data),),
         )
@@ -622,7 +625,7 @@ def test_v2_integration_accounting_unchanged(sequence_registry):
 def test_v2_integration_unsupported_schema(sequence_registry):
     result = _conflict_candidate(sequence_registry, event_id="OTHER-ID")
     with sequence_registry:
-        sequence_registry.execute("DELETE FROM schema_migrations WHERE version=5")
+        sequence_registry.execute("DELETE FROM schema_migrations WHERE version>=5")
     with pytest.raises(sqlite3.OperationalError, match="schema 5"):
         conflicts.register_classified_conflict(result)
     assert sequence_registry.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
@@ -829,3 +832,61 @@ def test_e76_mixed_sale_session(sequence_registry):
     assert error.value.status_code == 409
     assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("SESSION_CONFLICT",)
     assert [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables] == before
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE events SET data='{\"changed\":true}' WHERE event_seq=100",
+    "DELETE FROM events WHERE event_seq=100",
+    "UPDATE events SET api_version=1,event_seq=NULL,boot_id=NULL,boot_seq=NULL,uptime_ms=NULL WHERE event_seq=100",
+])
+def test_e77a_event_immutable(sequence_conn, statement):
+    conn = sequence_conn
+    _accept(conn, 100)
+    before = conn.execute("SELECT * FROM events").fetchall()
+    with pytest.raises(sqlite3.IntegrityError), conn:
+        conn.execute(statement)
+    assert conn.execute("SELECT * FROM events").fetchall() == before
+
+
+@pytest.mark.parametrize("recursive", [0, 1])
+def test_e77a_event_replace(sequence_conn, recursive):
+    conn = sequence_conn
+    _accept(conn, 100)
+    conn.execute(f"PRAGMA recursive_triggers={recursive}")
+    with pytest.raises(sqlite3.IntegrityError), conn:
+        conn.execute("INSERT OR REPLACE INTO events SELECT * FROM events WHERE event_seq=100")
+    assert conn.execute("SELECT COUNT(*) FROM events WHERE event_seq=100").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("status", ["PARTIAL", "RECOVERED"])
+def test_e77a_false_progress(sequence_conn, status):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 104)
+    with pytest.raises(sqlite3.IntegrityError), conn:
+        conn.execute(
+            "UPDATE event_sequence_gaps SET status=?, closed_at=?",
+            (status, NOW.isoformat() if status == "RECOVERED" else None),
+        )
+    assert conn.execute("SELECT status FROM event_sequence_gaps").fetchone() == ("OPEN",)
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE event_sequence_gaps SET closed_by='other'",
+    "UPDATE event_sequence_gaps SET resolution_note='changed'",
+    "UPDATE event_sequence_gaps SET closed_at='2026-12-07T08:00:00Z'",
+    "UPDATE event_sequence_gaps SET status='OPEN',closed_at=NULL,closed_by=NULL,resolution_note=NULL",
+])
+def test_e77a_closed_gap_immutable(sequence_conn, statement):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 102)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        resolve_gap(cur, list_gaps(cur, "MTA-001")[0].gap_id,
+                    closed_by="engineer", resolution_note="Checked", now=NOW)
+    before = conn.execute("SELECT * FROM event_sequence_gaps").fetchall()
+    with pytest.raises(sqlite3.IntegrityError), conn:
+        conn.execute(statement)
+    _accept(conn, 101)
+    assert conn.execute("SELECT * FROM event_sequence_gaps").fetchall() == before

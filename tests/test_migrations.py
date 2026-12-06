@@ -707,10 +707,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4, 5]
-    assert apply_pending(historical, backup) == [2, 3, 4, 5]
+    assert plan(historical) == [2, 3, 4, 5, 6]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6]
     assert inspect(backup) == 1
-    assert inspect(historical) == 5
+    assert inspect(historical) == 6
     with closing(sqlite3.connect(historical)) as conn:
         assert not differences(conn, before)
         after = capture(conn)
@@ -808,8 +808,8 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
             conn.execute("DELETE FROM sales")
         before = capture(conn)
     apply_baseline(historical, tmp_path / "baseline.db")
-    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4, 5]
-    assert inspect(historical) == 5
+    assert apply_pending(historical, tmp_path / "before.db") == [2, 3, 4, 5, 6]
+    assert inspect(historical) == 6
     with closing(sqlite3.connect(historical)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         assert not differences(conn, before)
@@ -832,7 +832,7 @@ def test_packaged_sale_session_scope_preserves_high_water(historical, tmp_path, 
 def sequence_db(historical, tmp_path):
     apply_baseline(historical, tmp_path / "baseline.db")
     apply_pending(historical, tmp_path / "before.db")
-    assert inspect(historical) == 5
+    assert inspect(historical) == 6
     with closing(sqlite3.connect(historical)) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         with conn:

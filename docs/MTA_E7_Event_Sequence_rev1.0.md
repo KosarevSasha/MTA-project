@@ -125,3 +125,18 @@ Sequence tests use synthetic event insertion, not a production v2 ingestion
 pipeline. Mixed SALE test uses actual v1 Event Service against a synthetic
 consistent v2 projection. No production code or migration changes.
 Expected regression 437; DEV execution pending.
+
+## E7.7a — schema 6 integrity guards
+
+E7.6 DEV: 437 passed; 12 targeted; 70 repeated concurrent cases; Ruff/ty clean.
+Add migration 006, without rewriting 001–005. V2 events reject UPDATE, DELETE
+and replacement INSERT; gap INSERT and UPDATE validate lifecycle and progress;
+terminal closure metadata immutable. Migration rejects inconsistent existing gap
+progress, and schema-6 startup inspection checks it. Existing v1 history is not
+made immutable by this migration. Direct event INSERT without the sequence
+service can still bypass gap creation/progress updates: caller transaction remains
+required; startup detects inconsistent recorded gaps, not all omitted gaps.
+SQL triggers are not a security boundary against privileged DDL. Corruption
+fixtures deliberately drop the relevant trigger on disposable DBs only.
+Schema 5 remains supported. Expected 450 tests (11 new guards, 2 HTTP cases).
+DEV execution pending; no deployment. F04–F06 remain E7.7b.

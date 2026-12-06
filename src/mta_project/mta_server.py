@@ -27,7 +27,7 @@ from mta_project.web_templates import STATIC_DIR
 logger = logging.getLogger(__name__)
 
 # E7.2 adds sequence metadata; legacy schemas remain supported.
-SUPPORTED_OPERATIONAL_VERSIONS = frozenset({0, 1, 2, 3, 4, 5})
+SUPPORTED_OPERATIONAL_VERSIONS = frozenset({0, 1, 2, 3, 4, 5, 6})
 
 
 @asynccontextmanager

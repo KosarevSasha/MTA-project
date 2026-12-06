@@ -6,3 +6,5 @@
 004_sale_session_scope.sql
 005_event_sequence.schema.sql
 005_event_sequence.sql
+006_sequence_integrity.schema.sql
+006_sequence_integrity.sql

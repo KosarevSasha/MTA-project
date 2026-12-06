@@ -255,6 +255,8 @@ def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
         version = _version(conn, scripts, discover(root))
         _integrity(conn)
         _validate_sequences(conn)
+        if version >= 6:
+            _validate_gap_progress(conn)
         return version
 
 
@@ -313,6 +315,24 @@ def _validate_sequences(conn: sqlite3.Connection):
             raise MigrationError(f"Invalid AUTOINCREMENT high-water mark: {table}")
     if set(sequences) - {"sales", "device_errors"}:
         raise MigrationError("Unexpected AUTOINCREMENT sequence metadata")
+
+
+def _validate_gap_progress(conn: sqlite3.Connection):
+    """Refuse inconsistent existing history; never repair it automatically."""
+    invalid = conn.execute(
+        """
+        SELECT 1 FROM (
+            SELECT g.*, (SELECT COUNT(*) FROM events e
+                WHERE e.device_id=g.device_id AND e.event_seq BETWEEN g.seq_from AND g.seq_to
+            ) AS recovered FROM event_sequence_gaps g
+        ) WHERE (status='OPEN' AND recovered<>0)
+            OR (status='PARTIAL' AND recovered NOT BETWEEN 1 AND seq_to-seq_from)
+            OR (status='RECOVERED' AND recovered<>seq_to-seq_from+1)
+        LIMIT 1
+        """
+    ).fetchone()
+    if invalid is not None:
+        raise MigrationError("Gap status contradicts event history")
 
 
 def _verify_sequences(conn: sqlite3.Connection, before: dict[str, int]):
@@ -482,6 +502,8 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
     sequences_before = _sequences(conn)
     _execute_script(conn, migration.sql)
     _integrity(conn)
+    if migration.version >= 6 and migration.name == "sequence_integrity":
+        _validate_gap_progress(conn)
     _verify_preservation(conn, before)
     if _ledger(conn) != ledger_before:
         raise MigrationError("Migration ledger changed")
