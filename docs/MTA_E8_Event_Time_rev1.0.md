@@ -66,3 +66,11 @@ historical timestamps; this requires a separate corrective migration or
 approved schema change before schema-7 API enablement. No history rewritten.
 Full v2 fault identity and sequence policy remain deferred to protocol integration.
 Monitor adaptation pending. No PROD changes.
+
+E8.5.4 DEV accepted at 44b9c92: 9 targeted in 4.02s, 17 commercial in
+5.08s, 553 full in 99.45s, Ruff/ty passed. E8.5.5 adds an internal opt-in
+extended Monitor view with nullable times, explicit fault status, full revenue
+and unknown-time subtotals, and a consistent read transaction. Existing v1 route
+and response fields/order remain unchanged; extended view uses registration order.
+Calendar-period reporting deferred; unknown sales are not assigned dates.
+Five new cases expected (558 total). E8-F01 remains blocking for schema-7 API.

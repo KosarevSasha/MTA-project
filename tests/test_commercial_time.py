@@ -21,6 +21,7 @@ from mta_project.services.event_sequence import (
     record_sequence,
 )
 from mta_project.services.heartbeat import process_heartbeat
+from mta_project.services.monitor import read_monitor
 
 RECEIPT = "2026-12-06T12:00:00.000000Z"
 EARLIER = "2026-12-06T11:00:00.000000Z"
@@ -218,3 +219,79 @@ def test_e854_closed_legacy_code_not_active(timed_db):
     detail = exc.value.detail
     assert isinstance(detail, dict)
     assert detail["reason"] == "Unknown fault code"
+
+
+def test_e855_legacy_monitor_shape(timed_db):
+    events.process_event(_event())
+    events.process_event(_fault_event("ERROR_SET", "F1"))
+    result = read_monitor("MTA-001")
+    assert set(result) == {"device", "inventory", "sales", "errors"}
+    assert result["inventory"] == [{"product_id": "COLA", "quantity": 4}]
+    assert result["sales"] == [
+        {"session_id": "S1", "product_id": "COLA", "price": 150, "sold_at": OCCURRENCE},
+    ]
+    assert result["errors"] == [
+        {"error_code": "COIN_JAM", "occurred_at": OCCURRENCE, "cleared_at": None},
+    ]
+
+
+def test_e855_monitor_unknown_fault(timed_db):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", None)
+        _internal_fault(cur, 101, "ERROR_CLEAR", None)
+        _internal_fault(cur, 102, "ERROR_SET", None, "COOLING_FAIL")
+    result = read_monitor("MTA-001", include_time_metadata=True)
+    assert result["errors"] == [
+        {"error_code": "COOLING_FAIL", "occurred_at": None, "cleared_at": None, "status": "ACTIVE"},
+        {"error_code": "COIN_JAM", "occurred_at": None, "cleared_at": None, "status": "CLEARED"},
+    ]
+    assert result["active_faults"] == [
+        {"error_code": "COOLING_FAIL", "occurred_at": None, "status": "ACTIVE"},
+    ]
+    assert result["device"]["active_error"] == "COOLING_FAIL"
+
+
+def test_e855_monitor_sales_totals(timed_db):
+    events.process_event(_event())
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = SequenceMetadata(100, "a" * 32, 1, 0)
+        event_id = meta.event_id("MTA-001")
+        plan = plan_sequence(cur, "MTA-001", meta)
+        cur.execute(
+            "INSERT INTO events (event_id,device_id,event_type,session_id,data,api_version,"
+            "event_seq,boot_id,boot_seq,uptime_ms,received_at) "
+            "VALUES (?,'MTA-001','SALE','S2','{}',2,100,?,1,0,?)",
+            (event_id, meta.boot_id, RECEIPT),
+        )
+        events.apply_commercial_projection(
+            cur, event_id=event_id, device_id="MTA-001", event_type="SALE",
+            session_id="S2", data=SALE, occurrence=None, received_at=RECEIPT,
+        )
+        record_sequence(cur, plan, event_id, datetime.fromisoformat(RECEIPT))
+    result = read_monitor("MTA-001", include_time_metadata=True)
+    assert result["summary"] == {
+        "sale_count": 2, "revenue": 300, "unknown_time_count": 1, "unknown_time_revenue": 150,
+    }
+    assert result["sales"][0]["sold_at"] is None
+    assert result["sales"][0]["received_at"] == RECEIPT
+    assert result["inventory"] == [{"product_id": "COLA", "quantity": 3, "updated_at": RECEIPT}]
+    assert read_monitor("MTA-001")["sales"][1]["sold_at"] is None
+
+
+def test_e855_monitor_empty(timed_db):
+    result = read_monitor("MTA-001", include_time_metadata=True)
+    assert result["summary"] == {
+        "sale_count": 0, "revenue": 0, "unknown_time_count": 0, "unknown_time_revenue": 0,
+    }
+    assert result["inventory"] == [{"product_id": "COLA", "quantity": 5, "updated_at": None}]
+    assert result["active_faults"] == []
+
+
+def test_e855_monitor_read_only(timed_db):
+    events.process_event(_event())
+    tables = ("events", "sales", "inventory", "device_errors", "devices")
+    before = [timed_db.execute(f"SELECT * FROM {table}").fetchall() for table in tables]
+    read_monitor("MTA-001", include_time_metadata=True)
+    assert [timed_db.execute(f"SELECT * FROM {table}").fetchall() for table in tables] == before
