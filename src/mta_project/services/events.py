@@ -13,7 +13,11 @@ from mta_project.services.event_normalizer import canonical_stored_v1, canonical
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
-from mta_project.validation import bad_request, validate_event, validate_new_event_fields
+from mta_project.validation import (
+    bad_request,
+    validate_event,
+    validate_new_event_fields,
+)
 
 logger = logging.getLogger("mta_project.mta_server")
 

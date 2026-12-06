@@ -2,7 +2,6 @@
 
 from fastapi import HTTPException
 
-
 EVENT_DATA_FIELDS = {
     "LOAD": {"product_id", "quantity"},
     "UNLOAD": {"product_id", "quantity"},
