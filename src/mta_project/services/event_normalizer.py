@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
 from mta_project.services.event_sequence import SequenceMetadata
-from mta_project.time_utils import to_db_time
+from mta_project.time_utils import format_calendar_time, parse_calendar_time, to_db_time
 
 
 class Comparison(StrEnum):
@@ -123,9 +123,9 @@ def compare_v1(incoming: str, stored) -> Comparison:
 
 def canonical_v2(
     event_id: str, device_id: str, event_type: str, session_id: str | None,
-    created_at: datetime, data: dict, metadata: SequenceMetadata,
+    created_at: datetime | None, data: dict, metadata: SequenceMetadata,
 ) -> str:
-    """Internal schema-5 representation for events with known occurrence time.
+    """Internal v2 representation, preserving unknown occurrence time.
 
     A safe but noncanonical ID can be compared before format rejection (SE27).
     Authentication and business validation belong to the caller.
@@ -135,8 +135,6 @@ def canonical_v2(
             raise ValueError("Invalid event identity")
         if len(value) > maximum:
             raise ValueError("Event identity exceeds supported length")
-    if created_at.tzinfo is None or created_at.utcoffset() is None:
-        raise ValueError("Event time must include timezone")
     if not isinstance(data, dict):
         raise TypeError("Event data must be an object")
     return canonical_json({
@@ -145,7 +143,7 @@ def canonical_v2(
         "device_id": device_id,
         "event_type": event_type,
         "session_id": session_id,
-        "created_at": to_db_time(created_at),
+        "created_at": None if created_at is None else format_calendar_time(created_at),
         "data": data,
         "event_seq": metadata.event_seq,
         "boot_id": metadata.boot_id,
@@ -162,10 +160,14 @@ def canonical_stored_v2(stored) -> str:
     )
     if stored["event_id"] != metadata.event_id(stored["device_id"]):
         raise ValueError("Invalid stored event identity")
-    validate_time_text(stored["created_at"])
+    occurrence = stored["created_at"]
+    columns = stored.keys()
+    if "device_time" in columns and stored["device_time"] != occurrence:
+        raise ValueError("Inconsistent stored occurrence time")
+    parsed = None if occurrence is None else parse_calendar_time(occurrence)
     return canonical_v2(
         stored["event_id"], stored["device_id"], stored["event_type"],
-        stored["session_id"], datetime.fromisoformat(stored["created_at"]),
+        stored["session_id"], parsed,
         json.loads(stored["data"], object_pairs_hook=_unique_object,
                    parse_constant=_reject_constant, parse_float=_checked_float),
         metadata,
@@ -173,7 +175,7 @@ def canonical_stored_v2(stored) -> str:
 
 
 def compare_v2(incoming: str, stored) -> Comparison:
-    """Compare a trusted canonical v2 payload against a schema-5 row."""
+    """Compare a trusted canonical v2 payload against a stored row."""
     try:
         version = stored["api_version"]
         if type(version) is not int or version not in (1, 2):

@@ -1,4 +1,4 @@
-"""Read-only classification of known-time v2 events inside a caller transaction."""
+"""Read-only classification of v2 events inside a caller transaction."""
 
 import sqlite3
 from contextlib import closing
@@ -49,7 +49,7 @@ def _original(row: sqlite3.Row) -> str:
 
 def classify_v2(
     cur: sqlite3.Cursor, event_id: str, device_id: str, event_type: str,
-    session_id: str | None, created_at: datetime, data: dict, metadata: SequenceMetadata,
+    session_id: str | None, created_at: datetime | None, data: dict, metadata: SequenceMetadata,
 ) -> EventClassification:
     """Caller authenticates and validates the envelope, owns BEGIN IMMEDIATE.
 

@@ -15,6 +15,7 @@ from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     apply_baseline,
+    apply_pending,
 )
 from mta_project.models import DeviceEvent
 from mta_project.services import conflicts
@@ -983,3 +984,69 @@ def test_e77b_session_priority(sequence_registry, number):
         assert conflicts.register_conflict("SESSION_CONFLICT", original, incoming) > 0
         assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("SESSION_CONFLICT",)
     assert [conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall() for table in tables] == before
+
+
+@pytest.fixture
+def e84_registry(sequence_conn, monkeypatch, tmp_path):
+    conn = sequence_conn
+    path = tmp_path / "time-registry.db"
+    with closing(sqlite3.connect(path)) as target:
+        conn.backup(target)
+    assert apply_pending(path, tmp_path / "before7.db") == [7]
+    monkeypatch.setenv("MTA_DB_PATH", str(path))
+    with closing(sqlite3.connect(path)) as target:
+        target.execute("PRAGMA foreign_keys = ON")
+        yield target
+
+
+@pytest.mark.parametrize(("original", "incoming", "event_id", "expected"), [
+    (None, None, "MTA-001-E0000000100", EventDecision.IDENTICAL),
+    (None, NOW, "MTA-001-E0000000100", EventDecision.EVENT_ID_CONFLICT),
+    (NOW, None, "MTA-001-E0000000100", EventDecision.EVENT_ID_CONFLICT),
+    (None, None, "OTHER-ID", EventDecision.EVENT_SEQUENCE_CONFLICT),
+])
+def test_e84_registry_time(e84_registry, original, incoming, event_id, expected):
+    from mta_project.time_utils import format_calendar_time
+
+    conn = e84_registry
+    meta = _metadata(100)
+    occurrence = None if original is None else format_calendar_time(original)
+    with conn:
+        conn.execute(
+            "INSERT INTO events (event_id,device_id,event_type,created_at,data,api_version,"
+            "event_seq,boot_id,boot_seq,uptime_ms,device_time,received_at) "
+            "VALUES (?,?,?,?,?,2,?,?,?,?,?,?)",
+            (meta.event_id("MTA-001"), "MTA-001", "LOAD", occurrence, "{}",
+             meta.event_seq, meta.boot_id, meta.boot_seq, meta.uptime_ms, occurrence,
+             "2026-12-06T12:00:00.000000Z"),
+        )
+    before = conn.execute("SELECT * FROM events ORDER BY event_id").fetchall()
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = classify_v2(cur, event_id, "MTA-001", "LOAD", None, incoming, {}, meta)
+        assert result.decision == expected
+    if expected == EventDecision.IDENTICAL:
+        assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+    else:
+        first = conflicts.register_classified_conflict(result)
+        assert conflicts.register_classified_conflict(result) == first
+        row = conn.execute(
+            "SELECT original_payload,incoming_payload,occurrence_count FROM event_conflicts"
+        ).fetchone()
+        assert parse_json(row[0])["created_at"] == occurrence
+        assert parse_json(row[1])["created_at"] == (
+            None if incoming is None else format_calendar_time(incoming)
+        )
+        assert row[2] == 2
+    assert conn.execute("SELECT * FROM events ORDER BY event_id").fetchall() == before
+
+
+def test_e84_new_unknown_event(e84_registry):
+    with e84_registry, closing(e84_registry.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(100)
+        result = classify_v2(cur, meta.event_id("MTA-001"), "MTA-001", "LOAD", None, None, {}, meta)
+        assert result.decision == EventDecision.NEW
+        assert result.plan is not None
+        assert result.plan.kind == SequenceKind.FIRST
+        assert parse_json(result.incoming)["created_at"] is None

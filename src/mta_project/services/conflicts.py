@@ -10,11 +10,10 @@ from mta_project.services.event_normalizer import (
     canonical_stored_v2,
     fingerprint,
     parse_json,
-    validate_time_text,
 )
 from mta_project.services.event_sequence import SequenceMetadata
 from mta_project.storage.operational import get_db_connection
-from mta_project.time_utils import to_db_time
+from mta_project.time_utils import normalize_calendar_time, to_db_time
 from mta_project.validation import (
     EVENT_DATA_FIELDS,
     configured_fault_codes,
@@ -39,8 +38,7 @@ def _safe_payload(conn, payload: str) -> tuple[str, bool]:
         metadata = SequenceMetadata(event["event_seq"], event["boot_id"], event["boot_seq"], event["uptime_ms"])
         safe.update(event_seq=metadata.event_seq, boot_id=metadata.boot_id,
                     boot_seq=metadata.boot_seq, uptime_ms=metadata.uptime_ms)
-        validate_time_text(event["created_at"])
-        if to_db_time(datetime.fromisoformat(event["created_at"])) != event["created_at"]:
+        if normalize_calendar_time(event["created_at"]) != event["created_at"]:
             raise ValueError("Invalid canonical time")
     # Mandatory foreign-key identity cannot be replaced by a redacted alias.
     if not valid_identifier(event["device_id"], 64 if version == 2 else 32) or not valid_identifier(
@@ -91,7 +89,7 @@ def _history(conn, conflict_id, old_status, now):
 
 def _require_schema(conn):
     version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    if version not in {2, 3, 4, 5, 6}:
+    if version not in {2, 3, 4, 5, 6, 7}:
         raise sqlite3.OperationalError("Conflict registry requires schema 2 or later supported version")
 
 
@@ -295,7 +293,7 @@ def resolve_conflict(
 def _verify_v2_conflict(conn, conflict_type: str, original: str, incoming: str):
     """Recheck the classification against durable history under the registry lock."""
     version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    if version not in {5, 6}:
+    if version not in {5, 6, 7}:
         raise sqlite3.OperationalError("V2 conflict registry requires schema 5")
     source = parse_json(original)
     event = parse_json(incoming)

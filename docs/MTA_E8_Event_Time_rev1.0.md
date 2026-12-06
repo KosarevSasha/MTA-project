@@ -33,3 +33,14 @@ server receipt capture, instant comparison and per-record high-water helper.
 Existing v1/display conversions untouched. New helpers not wired into services yet.
 32 unit cases expected; full total 519 pending DEV verification.
 The high-water helper must be used under the caller transaction, not as a global clock.
+
+E8.3 DEV accepted at 8a755d0: 32 targeted in 0.10s, 519 full in 90.77s,
+Ruff/ty passed. Explicit hour 24 rejection added to strict parser.
+E8.4 internal v2 canonical representation supports JSON null occurrence time;
+strict known-time parsing, schema-7 device_time agreement, receipt excluded.
+Classifier and conflict registry support nullable v2 time and schema 7.
+Legacy v1 canonical/wire rules unchanged. Known-time E7 canonical bytes checked
+for representative ordinary timestamps; formerly permissive invalid v2 dates
+are now uncomparable, and early-year formatting is fixed-width.
+17 new cases expected (536 total); DEV tests pending. No API v2 publication,
+no business service adaptation or schema-7 startup enablement yet.
