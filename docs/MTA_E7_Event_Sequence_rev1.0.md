@@ -99,3 +99,16 @@ end classification transaction before persistence. No HTTP endpoint or ACK.
 V2 SESSION_CONFLICT and new event types deferred to commercial integration;
 legacy v1 registry behavior unchanged. Seven added tests, expected total 412.
 DEV execution pending; no migrations or PROD changes.
+
+## E7.5.5 — cross-version and registry integration
+
+E7.5.3–4 DEV: 412 passed in 62.01s; 7 targeted in 2.35s; 40 registry/confidentiality in 9.07s; Ruff/ty passed.
+Fix v1 historical lookup to retain version metadata (including sale session lookup),
+so a v2 source cannot be falsely acknowledged as v1. Registry supports mixed
+version session conflicts when a matching sale exists. Add 13 integration cases
+covering concurrency, collision, reopen, deferred FK commit failure, stale
+classification priority, reverse version collision, malformed metadata, long
+identifiers, accounting snapshots and schema gate. Expected total 425.
+Schema gate test deliberately alters only the disposable migration ledger.
+No API v2 endpoint, no changes to SQL migrations, no production deployment.
+DEV execution pending; full commercial v2 integration remains deferred.

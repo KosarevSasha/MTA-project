@@ -315,6 +315,19 @@ def _verify_v2_conflict(conn, conflict_type: str, original: str, incoming: str):
             and source["event_id"] != event["event_id"]
             and conn.execute("SELECT 1 FROM events WHERE event_id=?", (event["event_id"],)).fetchone() is None
         )
+    elif conflict_type == "SESSION_CONFLICT":
+        valid = (
+            source["event_type"] == event["event_type"] == "SALE"
+            and source["device_id"] == event["device_id"]
+            and source["session_id"] is not None
+            and source["session_id"] == event["session_id"]
+            and source["event_id"] != event["event_id"]
+            and conn.execute(
+                "SELECT 1 FROM sales WHERE event_id=? AND device_id=? AND session_id=?",
+                (source["event_id"], source["device_id"], source["session_id"]),
+            ).fetchone() is not None
+            and conn.execute("SELECT 1 FROM events WHERE event_id=?", (event["event_id"],)).fetchone() is None
+        )
     else:
         valid = False
     if not valid:

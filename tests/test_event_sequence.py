@@ -1,10 +1,13 @@
 """Sequence planning on disposable, explicitly migrated schema 5 databases."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime
+from threading import Barrier
 
 import pytest
+from fastapi import HTTPException
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
@@ -12,8 +15,10 @@ from mta_project.maintenance.migrations import (
     apply_baseline,
     apply_pending,
 )
+from mta_project.models import DeviceEvent
 from mta_project.services import conflicts
 from mta_project.services.event_classifier import EventDecision, classify_v2
+from mta_project.services.event_normalizer import canonical_json, parse_json
 from mta_project.services.event_sequence import (
     MAX_EVENT_SEQUENCE,
     MAX_SAFE_INTEGER,
@@ -25,6 +30,7 @@ from mta_project.services.event_sequence import (
     record_sequence,
     resolve_gap,
 )
+from mta_project.services.events import process_event
 
 NOW = datetime(2026, 12, 6, 8, tzinfo=UTC)
 
@@ -474,3 +480,149 @@ def test_v2_registry_history_failure(sequence_registry):
     assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
     assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (0,)
     assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)
+
+
+def test_v2_integration_concurrent_registry(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    barrier = Barrier(4, timeout=10)
+
+    def register(_):
+        barrier.wait()
+        return conflicts.register_classified_conflict(result)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ids = list(pool.map(register, range(8)))
+    assert len(set(ids)) == 1
+    assert conflicts.get_conflict(ids[0])["occurrence_count"] == 8
+    assert len(conflicts.get_conflict_history(ids[0])) == 1
+
+
+def test_v2_integration_hash_collision(sequence_registry, monkeypatch):
+    conn = sequence_registry
+    monkeypatch.setattr(conflicts, "fingerprint", lambda _: "a" * 64)
+    first = _conflict_candidate(conn, event_id="OTHER-ID")
+    second = _conflict_candidate(conn, event_id="ANOTHER-ID")
+    cid = conflicts.register_classified_conflict(first)
+    assert conflicts.register_classified_conflict(second) != cid
+    assert conflicts.register_classified_conflict(first) == cid
+
+
+def test_v2_integration_reopen(sequence_registry):
+    result = _conflict_candidate(sequence_registry, event_id="OTHER-ID")
+    cid = conflicts.register_classified_conflict(result)
+    review = conflicts.start_review(cid, "engineer")
+    conflicts.resolve_conflict(
+        cid, "engineer", "checked",
+        expected_occurrence_count=review["occurrence_count"],
+        expected_history_id=review["latest_history_id"],
+    )
+    assert conflicts.register_classified_conflict(result) == cid
+    assert conflicts.get_conflict(cid)["status"] == "OPEN"
+    assert [r["new_status"] for r in conflicts.get_conflict_history(cid)] == [
+        "OPEN", "UNDER_REVIEW", "RESOLVED", "OPEN",
+    ]
+
+
+def test_v2_integration_commit_failure(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    with conn:
+        conn.execute("CREATE TABLE failure_parent (id INTEGER PRIMARY KEY)")
+        conn.execute(
+            "CREATE TABLE failure_child (id INTEGER REFERENCES failure_parent(id) "
+            "DEFERRABLE INITIALLY DEFERRED)"
+        )
+        conn.execute(
+            "CREATE TRIGGER fail_v2_commit AFTER INSERT ON event_conflict_history "
+            "BEGIN INSERT INTO failure_child VALUES (1); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conflicts.register_classified_conflict(result)
+    for table in ("event_conflicts", "event_conflict_history", "failure_child"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,)
+    with conn:
+        conn.execute("DROP TRIGGER fail_v2_commit")
+    assert conflicts.register_classified_conflict(result) > 0
+
+
+def test_v2_integration_priority_changed(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    with conn:
+        conn.execute(
+            "INSERT INTO events (event_id, device_id, event_type, created_at, data) "
+            "VALUES ('OTHER-ID','MTA-001','LOAD','2026-12-06T08:00:00Z','{}')"
+        )
+    with pytest.raises(ValueError, match="classification"):
+        conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def test_v2_integration_v1_cannot_ack_v2(sequence_registry):
+    conn = sequence_registry
+    data = {"product_id": "COLA", "quantity": 2}
+    with conn:
+        conn.execute(
+            "UPDATE events SET data=? WHERE event_seq=100", (canonical_json(data),),
+        )
+    event = DeviceEvent(
+        event_id="MTA-001-E0000000100", device_id="MTA-001",
+        event_type="LOAD", created_at=NOW, data=data,
+    )
+    with pytest.raises(HTTPException) as error:
+        process_event(event)
+    assert error.value.status_code == 409
+    original, incoming = conn.execute(
+        "SELECT original_payload,incoming_payload FROM event_conflicts"
+    ).fetchone()
+    assert parse_json(original)["api_version"] == 2
+    assert parse_json(incoming)["api_version"] == 1
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("boot_id", "SYNTHETIC_SECRET"),
+    ("boot_seq", "SYNTHETIC_SECRET"),
+    ("uptime_ms", "SYNTHETIC_SECRET"),
+    ("event_seq", "SYNTHETIC_SECRET"),
+])
+def test_v2_integration_invalid_metadata(sequence_registry, field, value):
+    result = _conflict_candidate(sequence_registry, event_id="OTHER-ID")
+    incoming = parse_json(result.incoming)
+    incoming[field] = value
+    assert result.original is not None
+    with pytest.raises((ValueError, TypeError)):
+        conflicts.register_conflict("EVENT_SEQUENCE_CONFLICT", result.original, canonical_json(incoming))
+    assert sequence_registry.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def test_v2_integration_long_identity(sequence_registry):
+    conn = sequence_registry
+    device = "A" * 64
+    with conn:
+        conn.execute("INSERT INTO devices (device_id) VALUES (?)", (device,))
+    _accept(conn, 100, device)
+    result = _conflict_candidate(conn, device=device, data={"quantity": 2})
+    cid = conflicts.register_classified_conflict(result)
+    assert len(conflicts.get_conflict(cid)["event_id"]) == 76
+
+
+def test_v2_integration_accounting_unchanged(sequence_registry):
+    conn = sequence_registry
+    _accept(conn, 105)
+    with conn:
+        conn.execute("INSERT INTO inventory VALUES ('MTA-001','COLA',10)")
+    tables = ("events", "sales", "inventory", "event_sequence_gaps")
+    before = [conn.execute(f"SELECT * FROM {table}").fetchall() for table in tables]
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    conflicts.register_classified_conflict(result)
+    assert [conn.execute(f"SELECT * FROM {table}").fetchall() for table in tables] == before
+
+
+def test_v2_integration_unsupported_schema(sequence_registry):
+    result = _conflict_candidate(sequence_registry, event_id="OTHER-ID")
+    with sequence_registry:
+        sequence_registry.execute("DELETE FROM schema_migrations WHERE version=5")
+    with pytest.raises(sqlite3.OperationalError, match="schema 5"):
+        conflicts.register_classified_conflict(result)
+    assert sequence_registry.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)

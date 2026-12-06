@@ -12,6 +12,7 @@ from mta_project.models import DeviceEvent
 from mta_project.services.conflicts import register_conflict
 from mta_project.services.event_normalizer import (
     canonical_stored_v1,
+    canonical_stored_v2,
     canonical_v1,
     parse_json,
     validate_time_text,
@@ -74,7 +75,7 @@ def _verify_sale_consistency(cur: sqlite3.Cursor, original: str):
 
 def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
     stored = cur.execute(
-        "SELECT e.event_id, e.device_id, e.event_type, e.session_id, e.created_at, e.data "
+        "SELECT e.* "
         "FROM sales s LEFT JOIN events e ON e.event_id=s.event_id "
         "WHERE s.device_id=? AND s.session_id=?",
         (event.device_id, event.session_id),
@@ -97,7 +98,11 @@ def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
             or stored["event_type"] != "SALE"
         ):
             raise ValueError("Invalid sale event linkage")
-        original = canonical_stored_v1(stored)
+        original = (
+            canonical_stored_v2(stored)
+            if "api_version" in stored.keys() and stored["api_version"] == 2
+            else canonical_stored_v1(stored)
+        )
     except (ValueError, TypeError, OverflowError, RecursionError):
         logger.warning("Sale session comparison unavailable")
         raise HTTPException(503, "Event cannot be acknowledged") from None
@@ -123,12 +128,15 @@ def process_event(event: DeviceEvent):
             # Serialize lookup and insertion; never write rejected payloads, even temporarily.
             conn.execute("BEGIN IMMEDIATE")
             stored = cur.execute(
-                "SELECT event_id, device_id, event_type, session_id, created_at, data "
-                "FROM events WHERE event_id = ?", (event.event_id,),
+                "SELECT * FROM events WHERE event_id = ?", (event.event_id,),
             ).fetchone()
             if stored is not None:
                 try:
-                    original = canonical_stored_v1(stored)
+                    original = (
+                        canonical_stored_v2(stored)
+                        if "api_version" in stored.keys() and stored["api_version"] == 2
+                        else canonical_stored_v1(stored)
+                    )
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     logger.warning("Event comparison unavailable")
                     raise HTTPException(503, "Event cannot be acknowledged")
