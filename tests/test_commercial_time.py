@@ -215,4 +215,6 @@ def test_e854_closed_legacy_code_not_active(timed_db):
     with pytest.raises(HTTPException) as exc:
         events.process_event(_fault_event("ERROR_CLEAR", "F1", code="OLD_CODE"))
     assert exc.value.status_code == 400
-    assert exc.value.detail["reason"] == "Unknown fault code"
+    detail = exc.value.detail
+    assert isinstance(detail, dict)
+    assert detail["reason"] == "Unknown fault code"

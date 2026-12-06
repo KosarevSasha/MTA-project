@@ -4,7 +4,11 @@ import json
 import sqlite3
 
 from mta_project.models import DeviceEvent
-from mta_project.time_utils import compare_calendar_times, normalize_calendar_time, to_db_time
+from mta_project.time_utils import (
+    compare_calendar_times,
+    normalize_calendar_time,
+    to_db_time,
+)
 
 
 def set_fault(cur: sqlite3.Cursor, event: DeviceEvent):
