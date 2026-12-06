@@ -12,6 +12,7 @@ from mta_project.maintenance.migrations import (
     apply_baseline,
     apply_pending,
 )
+from mta_project.services import conflicts
 from mta_project.services.event_classifier import EventDecision, classify_v2
 from mta_project.services.event_sequence import (
     MAX_EVENT_SEQUENCE,
@@ -385,3 +386,91 @@ def test_classification_plan_used_for_gap(sequence_conn):
         assert result.plan.gap == (101, 104)
         record_sequence(cur, result.plan, _insert(cur, "MTA-001", _metadata(105)), NOW)
         assert list_gaps(cur, "MTA-001")[0].status == "OPEN"
+
+
+@pytest.fixture
+def sequence_registry(sequence_conn, monkeypatch):
+    path = sequence_conn.execute("PRAGMA database_list").fetchone()[2]
+    monkeypatch.setenv("MTA_DB_PATH", path)
+    with sequence_conn:
+        sequence_conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
+    _accept(sequence_conn, 100)
+    return sequence_conn
+
+
+def _conflict_candidate(conn, **kwargs):
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        return _classify(cur, 100, **kwargs)
+
+
+def test_v2_registry_groups_sequence_conflict(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    first = conflicts.register_classified_conflict(result)
+    assert conflicts.register_classified_conflict(result) == first
+    assert conn.execute(
+        "SELECT conflict_type, occurrence_count FROM event_conflicts"
+    ).fetchall() == [("EVENT_SEQUENCE_CONFLICT", 2)]
+    assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (1,)
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)
+
+
+def test_v2_registry_redacts_extra_data(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID", data={"token": "SYNTHETIC_SECRET"})
+    first = conflicts.register_classified_conflict(result)
+    assert conflicts.register_classified_conflict(result) != first
+    for (payload,) in conn.execute("SELECT incoming_payload FROM event_conflicts"):
+        assert "SYNTHETIC_SECRET" not in payload and "token" not in payload
+        assert '"redacted":true' in payload
+        assert '"event_seq":100' in payload
+
+
+def test_v2_registry_id_conflict(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, data={"quantity": 2})
+    conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("EVENT_ID_CONFLICT",)
+
+
+def test_v2_registry_cross_version(sequence_registry):
+    conn = sequence_registry
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, 1)
+    conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT conflict_type FROM event_conflicts").fetchone() == ("EVENT_ID_CONFLICT",)
+
+
+def test_v2_registry_rejects_nonconflict(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn)
+    with pytest.raises(ValueError, match="classified conflict"):
+        conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def test_v2_registry_rechecks_source(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    with conn:
+        conn.execute("UPDATE events SET data='{\"quantity\":3}' WHERE event_seq=100")
+    with pytest.raises(ValueError, match="source changed"):
+        conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def test_v2_registry_history_failure(sequence_registry):
+    conn = sequence_registry
+    result = _conflict_candidate(conn, event_id="OTHER-ID")
+    with conn:
+        conn.execute(
+            "CREATE TRIGGER fail_v2_history BEFORE INSERT ON event_conflict_history "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="simulated failure"):
+        conflicts.register_classified_conflict(result)
+    assert conn.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)

@@ -87,3 +87,15 @@ validation must precede invocation. No writes, no commit, no HTTP endpoint.
 Original and incoming canonical payloads are internal only; must not be logged
 or returned to clients. Durable registration/redaction deferred to E7.5.3/4.
 13 new cases expected, 405 total. DEV execution pending.
+
+## E7.5.3–4 — durable classified conflicts and safe payloads
+
+E7.5.2 DEV: 405 passed in 62.91s, 13 targeted in 1.92s, Ruff/ty clean.
+Extend existing registry to known-time v2 payloads with version-specific identity
+limits and validated sequence metadata. Existing data allowlist retained;
+unknown fields redacted and incomplete payloads not grouped. V2 source and
+classification rechecked under independent registry transaction. Caller must
+end classification transaction before persistence. No HTTP endpoint or ACK.
+V2 SESSION_CONFLICT and new event types deferred to commercial integration;
+legacy v1 registry behavior unchanged. Seven added tests, expected total 412.
+DEV execution pending; no migrations or PROD changes.

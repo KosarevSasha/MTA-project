@@ -3,11 +3,16 @@
 import sqlite3
 from datetime import UTC, datetime
 
+from mta_project.services.event_classifier import EventClassification, EventDecision
 from mta_project.services.event_normalizer import (
     canonical_json,
+    canonical_stored_v1,
+    canonical_stored_v2,
     fingerprint,
     parse_json,
+    validate_time_text,
 )
+from mta_project.services.event_sequence import SequenceMetadata
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
 from mta_project.validation import (
@@ -26,11 +31,21 @@ def _safe_payload(conn, payload: str) -> tuple[str, bool]:
         raise TypeError("Invalid canonical event")
     if canonical_json(event) != payload:
         raise ValueError("Expected canonical event")
-    if event.get("api_version") != 1 or event.get("event_type") not in EVENT_DATA_FIELDS:
+    version = event.get("api_version")
+    if type(version) is not int or version not in (1, 2) or event.get("event_type") not in EVENT_DATA_FIELDS:
         raise ValueError("Unsupported conflict payload")
     safe = {key: event[key] for key in _FIELDS}
+    if version == 2:
+        metadata = SequenceMetadata(event["event_seq"], event["boot_id"], event["boot_seq"], event["uptime_ms"])
+        safe.update(event_seq=metadata.event_seq, boot_id=metadata.boot_id,
+                    boot_seq=metadata.boot_seq, uptime_ms=metadata.uptime_ms)
+        validate_time_text(event["created_at"])
+        if to_db_time(datetime.fromisoformat(event["created_at"])) != event["created_at"]:
+            raise ValueError("Invalid canonical time")
     # Mandatory foreign-key identity cannot be replaced by a redacted alias.
-    if not valid_identifier(event["device_id"], 32) or not valid_identifier(event["event_id"], 64):
+    if not valid_identifier(event["device_id"], 64 if version == 2 else 32) or not valid_identifier(
+        event["event_id"], 76 if version == 2 else 64,
+    ):
         raise ValueError("Unsafe conflict identity")
     if not valid_identifier(event["session_id"], 64) and event["session_id"] is not None:
         safe["session_id"] = None
@@ -83,7 +98,7 @@ def _require_schema(conn):
 def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
     """Return a conflict ID only after successful transaction completion.
 
-    Inputs are canonical v1 events from the trusted comparison layer.
+    Inputs are canonical events from the trusted comparison layer.
     Redacted payloads cannot be compared exactly after persistence and are
     intentionally never grouped. No credentials or raw request bodies accepted.
     """
@@ -98,6 +113,8 @@ def register_conflict(conflict_type: str, original: str, incoming: str) -> int:
         incoming_safe, incoming_complete = _safe_payload(conn, incoming)
         source = parse_json(original_safe)
         event = parse_json(incoming_safe)
+        if source["api_version"] == 2 or event["api_version"] == 2:
+            _verify_v2_conflict(conn, conflict_type, original, incoming)
         identity = (
             event["device_id"], conflict_type, event["event_id"], source["event_id"],
             event["session_id"], original_safe, incoming_safe,
@@ -273,3 +290,41 @@ def resolve_conflict(
         expected_occurrence_count=expected_occurrence_count,
         expected_history_id=expected_history_id,
     )
+
+
+def _verify_v2_conflict(conn, conflict_type: str, original: str, incoming: str):
+    """Recheck the classification against durable history under the registry lock."""
+    version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+    if version != 5:
+        raise sqlite3.OperationalError("V2 conflict registry requires schema 5")
+    source = parse_json(original)
+    event = parse_json(incoming)
+    row = conn.execute("SELECT * FROM events WHERE event_id=?", (source["event_id"],)).fetchone()
+    if row is None:
+        raise ValueError("Conflict source unavailable")
+    actual = canonical_stored_v2(row) if row["api_version"] == 2 else canonical_stored_v1(row)
+    if actual != original:
+        raise ValueError("Conflict source changed")
+    if conflict_type == "EVENT_ID_CONFLICT":
+        valid = source["event_id"] == event["event_id"]
+    elif conflict_type == "EVENT_SEQUENCE_CONFLICT":
+        valid = (
+            source["api_version"] == event["api_version"] == 2
+            and source["device_id"] == event["device_id"]
+            and source["event_seq"] == event["event_seq"]
+            and source["event_id"] != event["event_id"]
+            and conn.execute("SELECT 1 FROM events WHERE event_id=?", (event["event_id"],)).fetchone() is None
+        )
+    else:
+        valid = False
+    if not valid:
+        raise ValueError("Invalid v2 conflict classification")
+
+
+def register_classified_conflict(classification: EventClassification) -> int:
+    """Persist only a conflict decision, after the caller has ended its transaction."""
+    if classification.decision not in (
+        EventDecision.EVENT_ID_CONFLICT, EventDecision.EVENT_SEQUENCE_CONFLICT,
+    ) or classification.original is None:
+        raise ValueError("Expected classified conflict")
+    return register_conflict(classification.decision.value, classification.original, classification.incoming)
