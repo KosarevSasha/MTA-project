@@ -12,6 +12,7 @@ from mta_project.maintenance.migrations import (
     apply_baseline,
     apply_pending,
 )
+from mta_project.services.event_classifier import EventDecision, classify_v2
 from mta_project.services.event_sequence import (
     MAX_EVENT_SEQUENCE,
     MAX_SAFE_INTEGER,
@@ -292,3 +293,95 @@ def test_recovered_gap_cannot_be_resolved(sequence_conn):
         with pytest.raises(ValueError, match="already closed"):
             resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Note", now=NOW)
         assert list_gaps(cur, "MTA-001")[0] == gap
+
+
+def _classify(cur, number, *, device="MTA-001", event_id=None, data=None):
+    meta = _metadata(number)
+    return classify_v2(
+        cur, event_id if event_id is not None else meta.event_id(device),
+        device, "LOAD", None, NOW, {} if data is None else data, meta,
+    )
+
+
+@pytest.mark.parametrize(("number", "event_id", "expected"), [
+    (100, "MTA-001-E0000000100", EventDecision.IDENTICAL),
+    (100, "OTHER-ID", EventDecision.EVENT_SEQUENCE_CONFLICT),
+    (101, "MTA-001-E0000000100", EventDecision.EVENT_ID_CONFLICT),
+    (100, "MTA-001-E0000000001", EventDecision.EVENT_ID_CONFLICT),
+    (101, "OTHER-ID", EventDecision.INVALID_ID),
+    (1, "MTA-001-E0000000001", EventDecision.EVENT_ID_CONFLICT),
+    (101, "MTA-001-E0000000101", EventDecision.NEW),
+])
+def test_classification_priority(sequence_conn, number, event_id, expected):
+    conn = sequence_conn
+    _accept(conn, 100)
+    before = conn.execute("SELECT * FROM events ORDER BY event_id").fetchall()
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, number, event_id=event_id)
+        assert result.decision == expected
+        assert (result.plan is not None) == (expected == EventDecision.NEW)
+        assert conn.in_transaction
+        assert cur.execute("SELECT * FROM events ORDER BY event_id").fetchall() == before
+        assert cur.execute("SELECT COUNT(*) FROM event_sequence_gaps").fetchone() == (0,)
+        assert cur.execute("SELECT COUNT(*) FROM event_conflicts").fetchone() == (0,)
+
+
+def test_classification_changed_payload(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, 100, data={"quantity": 2})
+        assert result.decision == EventDecision.EVENT_ID_CONFLICT
+        assert result.original is not None
+        assert result.original != result.incoming
+
+
+@pytest.mark.parametrize("event_id", ["MTA-001-E0000000100", "OTHER-ID"])
+def test_classification_uncomparable_history(sequence_conn, event_id):
+    conn = sequence_conn
+    _accept(conn, 100)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("UPDATE events SET data=? WHERE event_seq=100", ('{"x":1,"x":2}',))
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, 100, event_id=event_id)
+        assert result.decision == EventDecision.UNCOMPARABLE
+        assert result.original is None and result.plan is None
+
+
+def test_classification_independent_device(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, 100, device="MTA-002")
+        assert result.decision == EventDecision.NEW
+        assert result.plan is not None
+        assert result.plan.kind == SequenceKind.FIRST
+
+
+def test_classification_transaction_and_unsafe_identity(sequence_conn):
+    conn = sequence_conn
+    with closing(conn.cursor()) as cur:
+        with pytest.raises(RuntimeError, match="transaction"):
+            _classify(cur, 100)
+        with conn:
+            cur.execute("BEGIN IMMEDIATE")
+            with pytest.raises(ValueError, match="identity"):
+                _classify(cur, 100, event_id="unsafe id")
+            assert conn.in_transaction
+
+
+def test_classification_plan_used_for_gap(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        result = _classify(cur, 105)
+        assert result.decision == EventDecision.NEW
+        assert result.plan is not None
+        assert result.plan.gap == (101, 104)
+        record_sequence(cur, result.plan, _insert(cur, "MTA-001", _metadata(105)), NOW)
+        assert list_gaps(cur, "MTA-001")[0].status == "OPEN"

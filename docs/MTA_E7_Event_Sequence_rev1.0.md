@@ -74,3 +74,16 @@ identical. No wire API, no conflict registry changes or acceptance of new v2
 events yet. Unknown-time semantics deferred to E8. Original API v2 specification
 was not available for reinspection; this is an internal representation only.
 Sixteen new test cases expected (392 total); DEV execution pending.
+
+## E7.5.2 — read-only identity classification
+
+E7.5.1 DEV accepted: 392 passed in 60.38s; 44 normalizer tests in 0.15s;
+Ruff and ty clean. classify_v2 uses safe canonical incoming payload, then
+Event ID, then occupied sequence, then canonical format (SE26–SE29).
+Uncomparable history is not classified as an ordinary conflict. NEW returns
+a sequence plan, not permission to ACK; business validation and projection
+consistency checks remain caller duties. Authentication and structural wire
+validation must precede invocation. No writes, no commit, no HTTP endpoint.
+Original and incoming canonical payloads are internal only; must not be logged
+or returned to clients. Durable registration/redaction deferred to E7.5.3/4.
+13 new cases expected, 405 total. DEV execution pending.
