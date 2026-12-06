@@ -33,6 +33,8 @@ def parse_calendar_time(value: str) -> datetime:
     if match is None:
         raise ValueError("Calendar time must include timezone and seconds")
     fraction, offset = match.groups()
+    if int(value[11:13]) > 23:
+        raise ValueError("Invalid calendar hour")
     if fraction and fraction[6:].strip("0"):
         raise ValueError("Calendar time exceeds microsecond precision")
     if offset not in ("Z", "z") and (int(offset[1:3]) > 23 or int(offset[4:6]) > 59):
