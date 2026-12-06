@@ -44,3 +44,13 @@ for representative ordinary timestamps; formerly permissive invalid v2 dates
 are now uncomparable, and early-year formatting is fixed-width.
 17 new cases expected (536 total); DEV tests pending. No API v2 publication,
 no business service adaptation or schema-7 startup enablement yet.
+
+E8.4 DEV accepted at 37937ff: 17 targeted in 2.64s, 189 service cases in
+29.26s, 536 full in 93.04s, Ruff/ty passed.
+E8.5.1–3: v1 service captures receipt once, persists schema-7 occurrence and
+receipt, and shares caller-owned commercial projection with future v2 ingestion.
+Inventory high-water timestamp updated atomically; duplicate/conflict unchanged.
+Sale projection verification supports null v2 occurrence and matching receipts.
+Eight new cases expected (544 total). Internal v2 projection test is not a full
+v2 ingestion path; caller must validate identity, business data, sequence and ACK.
+Fault and monitor adaptation pending; schema 7 startup remains blocked.

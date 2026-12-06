@@ -19,7 +19,7 @@ from mta_project.services.event_normalizer import (
 )
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
-from mta_project.time_utils import to_db_time
+from mta_project.time_utils import nonregressing_time, normalize_calendar_time, server_received_at, to_db_time
 from mta_project.validation import (
     SQLITE_INTEGER_MAX,
     bad_request,
@@ -51,8 +51,7 @@ def _verify_sale_consistency(cur: sqlite3.Cursor, original: str):
     """Check the persisted sale projection against its canonical source event."""
     source = parse_json(original)
     sale = cur.execute(
-        "SELECT event_id, device_id, session_id, product_id, price, payment, dispense, sold_at "
-        "FROM sales WHERE event_id=?", (source["event_id"],),
+        "SELECT * FROM sales WHERE event_id=?", (source["event_id"],),
     ).fetchone()
     try:
         if sale is None or source["event_type"] != "SALE":
@@ -71,9 +70,20 @@ def _verify_sale_consistency(cur: sqlite3.Cursor, original: str):
             or sale["dispense"] != "SUCCESS"
         ):
             raise ValueError("Inconsistent sale projection")
-        validate_time_text(sale["sold_at"])
-        if to_db_time(datetime.fromisoformat(sale["sold_at"])) != source["created_at"]:
+        if source["api_version"] == 2:
+            sold = normalize_calendar_time(sale["sold_at"])
+        else:
+            validate_time_text(sale["sold_at"])
+            sold = to_db_time(datetime.fromisoformat(sale["sold_at"]))
+        if sold != source["created_at"]:
             raise ValueError("Inconsistent sale timestamp")
+        columns = sale.keys()
+        if "received_at" in columns:
+            event_row = cur.execute(
+                "SELECT received_at FROM events WHERE event_id=?", (source["event_id"],),
+            ).fetchone()
+            if event_row is None or sale["received_at"] != event_row["received_at"]:
+                raise ValueError("Inconsistent sale receipt")
     except (ValueError, TypeError, OverflowError, RecursionError):
         logger.warning("Historical sale consistency check failed")
         raise HTTPException(503, "Event cannot be acknowledged") from None
@@ -116,7 +126,85 @@ def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
     raise CommercialConflict(original, "SESSION_CONFLICT", "Sale session conflict")
 
 
+def _has_time_columns(cur: sqlite3.Cursor) -> bool:
+    return any(row[1] == "received_at" for row in cur.execute("PRAGMA table_info(events)"))
+
+
+def apply_commercial_projection(
+    cur: sqlite3.Cursor, *, event_id: str, device_id: str, event_type: str,
+    session_id: str | None, data: dict, occurrence: str | None, received_at: str | None,
+):
+    """Apply validated commercial data after event insert, inside caller transaction.
+
+    The caller owns identity, session checks, validation, sequence tracking and ACK.
+    Schema 7 requires receipt; older schemas retain their existing projection.
+    """
+    if not cur.connection.in_transaction:
+        raise RuntimeError("Commercial projection requires caller transaction")
+    timed = _has_time_columns(cur)
+    if timed and (received_at is None or normalize_calendar_time(received_at) != received_at):
+        raise ValueError("Canonical server receipt required")
+    if not timed and occurrence is None:
+        raise ValueError("Legacy schema requires occurrence time")
+    if event_type == "SALE":
+        values = (session_id, device_id, data["product_id"], data["price"],
+                  data["payment"], data["dispense"], occurrence, event_id)
+        if timed:
+            cur.execute(
+                "INSERT INTO sales (session_id,device_id,product_id,price,payment,dispense,"
+                "sold_at,event_id,received_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (*values, received_at),
+            )
+        else:
+            cur.execute(
+                "INSERT INTO sales (session_id,device_id,product_id,price,payment,dispense,"
+                "sold_at,event_id) VALUES (?,?,?,?,?,?,?,?)", values,
+            )
+        delta, minimum, maximum = -1, 1, SQLITE_INTEGER_MAX
+        reason = "Product not found or inventory is empty"
+    elif event_type == "LOAD":
+        delta = data["quantity"]
+        minimum, maximum = 0, SQLITE_INTEGER_MAX - delta
+        reason = "Inventory record unavailable or integer range exceeded"
+    elif event_type == "UNLOAD":
+        delta = -data["quantity"]
+        minimum, maximum = -delta, SQLITE_INTEGER_MAX
+        reason = "Product not found or insufficient inventory"
+    else:
+        raise ValueError("Unsupported commercial event")
+
+    product = data["product_id"]
+    if timed:
+        row = cur.execute(
+            "SELECT updated_at FROM inventory WHERE device_id=? AND product_id=?",
+            (device_id, product),
+        ).fetchone()
+        if row is None:
+            raise ValueError(reason)
+        assert received_at is not None
+        try:
+            updated = nonregressing_time(row[0], received_at)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise sqlite3.OperationalError("Invalid inventory timestamp") from error
+        cur.execute(
+            "UPDATE inventory SET quantity=quantity+?,updated_at=? "
+            "WHERE device_id=? AND product_id=? AND typeof(quantity)='integer' "
+            "AND quantity BETWEEN ? AND ? RETURNING quantity",
+            (delta, updated, device_id, product, minimum, maximum),
+        )
+    else:
+        cur.execute(
+            "UPDATE inventory SET quantity=quantity+? "
+            "WHERE device_id=? AND product_id=? AND typeof(quantity)='integer' "
+            "AND quantity BETWEEN ? AND ? RETURNING quantity",
+            (delta, device_id, product, minimum, maximum),
+        )
+    if not cur.fetchall():
+        raise ValueError(reason)
+
+
 def process_event(event: DeviceEvent):
+    received_at = server_received_at()
     try:
         validate_event(event)
     except ValueError as error:
@@ -159,117 +247,30 @@ def process_event(event: DeviceEvent):
             validate_new_event_identifiers(cur, event)
             if event.event_type == "SALE":
                 _check_sale_session(cur, event)
-            cur.execute(
-                """
-                INSERT INTO events (
-                    event_id,
-                    device_id,
-                    event_type,
-                    session_id,
-                    created_at,
-                    data
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    event.event_id,
-                    event.device_id,
-                    event.event_type,
-                    event.session_id,
-                    to_db_time(event.created_at),
-                    json.dumps(event.data),
-                ),
-            )
-
-            if event.event_type == "SALE":
+            timed = _has_time_columns(cur)
+            occurrence = to_db_time(event.created_at)
+            if timed:
                 cur.execute(
-                    """
-                    INSERT INTO sales (
-                        session_id,
-                        device_id,
-                        product_id,
-                        price,
-                        payment,
-                        dispense,
-                        sold_at,
-                        event_id
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        event.session_id,
-                        event.device_id,
-                        event.data["product_id"],
-                        event.data["price"],
-                        event.data["payment"],
-                        event.data["dispense"],
-                        to_db_time(event.created_at),
-                        event.event_id,
-                    ),
+                    "INSERT INTO events (event_id,device_id,event_type,session_id,created_at,data,"
+                    "device_time,received_at) VALUES (?,?,?,?,?,?,?,?)",
+                    (event.event_id, event.device_id, event.event_type, event.session_id,
+                     occurrence, json.dumps(event.data), occurrence, received_at),
                 )
-
+            else:
                 cur.execute(
-                    """
-                    UPDATE inventory
-                    SET quantity = quantity - 1
-                    WHERE device_id = ?
-                      AND product_id = ?
-                      AND typeof(quantity) = 'integer'
-                      AND quantity > 0
-                    RETURNING quantity
-                    """,
-                    (
-                        event.device_id,
-                        event.data["product_id"],
-                    ),
+                    "INSERT INTO events (event_id,device_id,event_type,session_id,created_at,data) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (event.event_id, event.device_id, event.event_type, event.session_id,
+                     occurrence, json.dumps(event.data)),
                 )
 
-                if not cur.fetchall():
-                    raise ValueError("Product not found or inventory is empty")
-
-            elif event.event_type == "LOAD":
-                cur.execute(
-                    """
-                    UPDATE inventory
-                    SET quantity = quantity + ?
-                    WHERE device_id = ?
-                      AND product_id = ?
-                      AND typeof(quantity) = 'integer'
-                      AND quantity <= ?
-                    RETURNING quantity
-                    """,
-                    (
-                        event.data["quantity"],
-                        event.device_id,
-                        event.data["product_id"],
-                        SQLITE_INTEGER_MAX - event.data["quantity"],
-                    ),
+            if event.event_type in ("SALE", "LOAD", "UNLOAD"):
+                apply_commercial_projection(
+                    cur, event_id=event.event_id, device_id=event.device_id,
+                    event_type=event.event_type, session_id=event.session_id,
+                    data=event.data, occurrence=occurrence,
+                    received_at=received_at if timed else None,
                 )
-
-                if not cur.fetchall():
-                    raise ValueError("Inventory record unavailable or integer range exceeded")
-
-            elif event.event_type == "UNLOAD":
-                cur.execute(
-                    """
-                    UPDATE inventory
-                    SET quantity = quantity - ?
-                    WHERE device_id = ?
-                      AND product_id = ?
-                      AND typeof(quantity) = 'integer'
-                      AND quantity >= ?
-                    RETURNING quantity
-                    """,
-                    (
-                        event.data["quantity"],
-                        event.device_id,
-                        event.data["product_id"],
-                        event.data["quantity"],
-                    ),
-                )
-
-                if not cur.fetchall():
-                    raise ValueError("Product not found or insufficient inventory")
 
             elif event.event_type == "ERROR_SET":
                 set_fault(cur, event)
