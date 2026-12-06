@@ -17,8 +17,11 @@ from mta_project.services.event_sequence import (
     MAX_SAFE_INTEGER,
     SequenceKind,
     SequenceMetadata,
+    get_gap_progress,
+    list_gaps,
     plan_sequence,
     record_sequence,
+    resolve_gap,
 )
 
 NOW = datetime(2026, 12, 6, 8, tzinfo=UTC)
@@ -119,7 +122,7 @@ def test_large_gap_and_late(sequence_conn):
     assert _accept(conn, 104).kind == SequenceKind.LATE
     assert conn.execute(
         "SELECT seq_from, seq_to, status FROM event_sequence_gaps"
-    ).fetchall() == [(3, MAX_EVENT_SEQUENCE - 1, "OPEN")]
+    ).fetchall() == [(3, MAX_EVENT_SEQUENCE - 1, "PARTIAL")]
 
 
 def test_multiple_gaps(sequence_conn):
@@ -168,3 +171,124 @@ def test_stale_plan_refused(sequence_conn):
         event_id = _insert(cur, "MTA-001", _metadata(110))
         record_sequence(cur, plan, event_id, NOW)
     assert conn.execute("SELECT MAX(event_seq) FROM events").fetchone() == (100,)
+
+
+def test_gap_recovery_lifecycle(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 104)
+    with closing(conn.cursor()) as cur:
+        gap = list_gaps(cur, "MTA-001")[0]
+        assert (gap.status, gap.total_count, gap.recovered_count, gap.remaining_count) == ("OPEN", 3, 0, 3)
+        _accept(conn, 103)
+        partial = get_gap_progress(cur, gap.gap_id)
+        assert partial is not None
+        assert (partial.status, partial.recovered_count, partial.remaining_count) == ("PARTIAL", 1, 2)
+        assert partial.closed_at is None
+        _accept(conn, 101)
+        _accept(conn, 102)
+        recovered = get_gap_progress(cur, gap.gap_id)
+        assert recovered is not None
+        assert (recovered.status, recovered.recovered_count, recovered.remaining_count) == ("RECOVERED", 3, 0)
+        assert recovered.closed_at == "2026-12-06T08:00:00.000000Z"
+        assert recovered.closed_by is None and recovered.resolution_note is None
+        assert (recovered.seq_from, recovered.seq_to, recovered.detected_by_event_id) == (
+            gap.seq_from, gap.seq_to, gap.detected_by_event_id,
+        )
+
+
+def test_single_number_gap(sequence_conn):
+    conn = sequence_conn
+    for number in (100, 102, 101):
+        _accept(conn, number)
+    with closing(conn.cursor()) as cur:
+        gap = list_gaps(cur, "MTA-001")[0]
+        assert (gap.status, gap.remaining_count) == ("RECOVERED", 0)
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_resolved_gap_accepts_late_events(sequence_conn, partial):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 103)
+    if partial:
+        _accept(conn, 101)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        gap = list_gaps(cur, "MTA-001")[0]
+        resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Reconciled", now=NOW)
+    if not partial:
+        _accept(conn, 101)
+    _accept(conn, 102)
+    with closing(conn.cursor()) as cur:
+        result = get_gap_progress(cur, gap.gap_id)
+        assert result is not None
+        assert (result.status, result.remaining_count) == ("RESOLVED", 0)
+        assert (result.closed_by, result.resolution_note, result.closed_at) == (
+            "engineer", "Reconciled", "2026-12-06T08:00:00.000000Z",
+        )
+        with conn:
+            cur.execute("BEGIN IMMEDIATE")
+            with pytest.raises(ValueError, match="already closed"):
+                resolve_gap(cur, gap.gap_id, closed_by="other", resolution_note="Changed", now=NOW)
+
+
+def test_recovery_rollback(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 102)
+    with closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        meta = _metadata(101)
+        plan = plan_sequence(cur, "MTA-001", meta)
+        record_sequence(cur, plan, _insert(cur, "MTA-001", meta), NOW)
+        assert list_gaps(cur, "MTA-001")[0].status == "RECOVERED"
+        conn.rollback()
+        gap = list_gaps(cur, "MTA-001")[0]
+        assert (gap.status, gap.remaining_count, gap.closed_at) == ("OPEN", 1, None)
+
+
+def test_gap_device_scope_and_pagination(sequence_conn):
+    conn = sequence_conn
+    for device in ("MTA-001", "MTA-002"):
+        for number in (100, 103, 106):
+            _accept(conn, number, device)
+    _accept(conn, 101)
+    with closing(conn.cursor()) as cur:
+        assert [g.status for g in list_gaps(cur, "MTA-001")] == ["PARTIAL", "OPEN"]
+        assert [g.status for g in list_gaps(cur, "MTA-002")] == ["OPEN", "OPEN"]
+        assert list_gaps(cur, "MTA-001", limit=1, offset=1)[0].seq_from == 104
+        assert get_gap_progress(cur, -1) is None
+
+
+def test_resolution_validation_and_rollback(sequence_conn):
+    conn = sequence_conn
+    _accept(conn, 100)
+    _accept(conn, 102)
+    with closing(conn.cursor()) as cur:
+        gap = list_gaps(cur, "MTA-001")[0]
+        with pytest.raises(RuntimeError, match="transaction"):
+            resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Note", now=NOW)
+        cur.execute("BEGIN IMMEDIATE")
+        with pytest.raises(ValueError, match="required"):
+            resolve_gap(cur, gap.gap_id, closed_by=" ", resolution_note="Note", now=NOW)
+        with pytest.raises(ValueError, match="not found"):
+            resolve_gap(cur, -1, closed_by="engineer", resolution_note="Note", now=NOW)
+        with pytest.raises(ValueError, match="precedes"):
+            resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Note",
+                        now=datetime(2026, 12, 5, tzinfo=UTC))
+        resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Note", now=NOW)
+        conn.rollback()
+        assert list_gaps(cur, "MTA-001")[0].status == "OPEN"
+
+
+def test_recovered_gap_cannot_be_resolved(sequence_conn):
+    conn = sequence_conn
+    for number in (100, 102, 101):
+        _accept(conn, number)
+    with conn, closing(conn.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        gap = list_gaps(cur, "MTA-001")[0]
+        with pytest.raises(ValueError, match="already closed"):
+            resolve_gap(cur, gap.gap_id, closed_by="engineer", resolution_note="Note", now=NOW)
+        assert list_gaps(cur, "MTA-001")[0] == gap

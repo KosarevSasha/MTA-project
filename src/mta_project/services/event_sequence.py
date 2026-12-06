@@ -1,4 +1,4 @@
-"""Transport-independent sequence planning and gap registration (E7.3)."""
+"""Transport-independent sequence planning and gap registration (E7.3–E7.4)."""
 
 import re
 import sqlite3
@@ -115,3 +115,111 @@ def record_sequence(cur: sqlite3.Cursor, plan: SequencePlan, event_id: str, dete
             "(device_id, seq_from, seq_to, detected_at, detected_by_event_id) VALUES (?, ?, ?, ?, ?)",
             (plan.device_id, *plan.gap, to_db_time(detected_at), event_id),
         )
+    elif plan.kind == SequenceKind.LATE:
+        _recover_gap(cur, plan.device_id, plan.event_seq, detected_at)
+
+
+@dataclass(frozen=True)
+class GapProgress:
+    gap_id: int
+    device_id: str
+    seq_from: int
+    seq_to: int
+    detected_at: str
+    detected_by_event_id: str
+    status: str
+    closed_at: str | None
+    closed_by: str | None
+    resolution_note: str | None
+    recovered_count: int
+
+    @property
+    def total_count(self) -> int:
+        return self.seq_to - self.seq_from + 1
+
+    @property
+    def remaining_count(self) -> int:
+        return self.total_count - self.recovered_count
+
+
+_GAP_QUERY = (
+    "SELECT g.gap_id, g.device_id, g.seq_from, g.seq_to, g.detected_at, "
+    "g.detected_by_event_id, g.status, g.closed_at, g.closed_by, g.resolution_note, "
+    "(SELECT COUNT(*) FROM events e WHERE e.device_id=g.device_id "
+    "AND e.event_seq BETWEEN g.seq_from AND g.seq_to) "
+    "FROM event_sequence_gaps g"
+)
+
+
+def get_gap_progress(cur: sqlite3.Cursor, gap_id: int) -> GapProgress | None:
+    row = cur.execute(_GAP_QUERY + " WHERE g.gap_id=?", (gap_id,)).fetchone()
+    return GapProgress(*row) if row is not None else None
+
+
+def list_gaps(
+    cur: sqlite3.Cursor, device_id: str, *, limit: int = 100, offset: int = 0,
+) -> list[GapProgress]:
+    _integer(limit, 1, 1000)
+    _integer(offset, 0, MAX_SAFE_INTEGER)
+    rows = cur.execute(
+        _GAP_QUERY + " WHERE g.device_id=? ORDER BY g.gap_id LIMIT ? OFFSET ?",
+        (device_id, limit, offset),
+    ).fetchall()
+    return [GapProgress(*row) for row in rows]
+
+
+def _closure_time(gap: GapProgress, now: datetime) -> str:
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("Closure time must include timezone")
+    if now < datetime.fromisoformat(gap.detected_at):
+        raise ValueError("Closure precedes detection")
+    return to_db_time(now)
+
+
+def _recover_gap(cur: sqlite3.Cursor, device_id: str, number: int, now: datetime):
+    _require_transaction(cur)
+    rows = cur.execute(
+        _GAP_QUERY + " WHERE g.device_id=? AND ? BETWEEN g.seq_from AND g.seq_to",
+        (device_id, number),
+    ).fetchall()
+    if not rows:
+        return
+    if len(rows) != 1:
+        raise ValueError("Overlapping gap history")
+    gap = GapProgress(*rows[0])
+    if gap.status == "RESOLVED":
+        return
+    if gap.status == "RECOVERED":
+        raise ValueError("Recovered gap contains a new sequence")
+    if gap.remaining_count == 0:
+        cur.execute(
+            "UPDATE event_sequence_gaps SET status='RECOVERED', closed_at=? WHERE gap_id=?",
+            (_closure_time(gap, now), gap.gap_id),
+        )
+    else:
+        cur.execute(
+            "UPDATE event_sequence_gaps SET status='PARTIAL' WHERE gap_id=?", (gap.gap_id,),
+        )
+
+
+def resolve_gap(
+    cur: sqlite3.Cursor, gap_id: int, *, closed_by: str, resolution_note: str, now: datetime,
+) -> None:
+    """Document engineering reconciliation; caller owns authorization and transaction."""
+    _require_transaction(cur)
+    if not isinstance(closed_by, str) or not isinstance(resolution_note, str):
+        raise TypeError("Resolution metadata must be text")
+    if not closed_by.strip() or not resolution_note.strip():
+        raise ValueError("Resolution metadata is required")
+    gap = get_gap_progress(cur, gap_id)
+    if gap is None:
+        raise ValueError("Gap not found")
+    if gap.status not in ("OPEN", "PARTIAL"):
+        raise ValueError("Gap already closed")
+    if gap.remaining_count == 0:
+        raise ValueError("Fully restored gap requires recovery")
+    cur.execute(
+        "UPDATE event_sequence_gaps SET status='RESOLVED', closed_at=?, closed_by=?, "
+        "resolution_note=? WHERE gap_id=?",
+        (_closure_time(gap, now), closed_by.strip(), resolution_note.strip(), gap_id),
+    )

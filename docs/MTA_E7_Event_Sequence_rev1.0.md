@@ -48,3 +48,17 @@ caller contract must enforce it. No API v2 endpoint or commercial integration.
 Late events do not update gap status until E7.4. Occupied classification does
 not yet compare payloads or register conflicts (E7.5). No migrations changed.
 21 new tests expected; full regression 368. DEV execution pending.
+
+## E7.4 — gap recovery and engineering resolution
+
+E7.3 DEV accepted: 368 passed in 60.68s; 21 targeted in 1.32s; Ruff/ty passed.
+Late accepted events update OPEN/PARTIAL to PARTIAL/RECOVERED in the caller
+transaction. Counts are derived from events; RESOLVED keeps original closure
+metadata even after full recovery. Single-number gaps go directly to RECOVERED.
+resolve_gap accepts only OPEN/PARTIAL, requires nonblank operator and note,
+rejects closure before detection and does not change commercial data. Caller
+must supply trusted server time, authorize engineer and own BEGIN IMMEDIATE.
+Read helpers provide device-scoped paginated results and per-gap progress.
+No external operator endpoint, no schema changes; direct SQL status changes
+are not fully protected by schema 5. Eight new tests; expected total 376.
+DEV execution pending.
