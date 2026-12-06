@@ -4,12 +4,18 @@ import json
 import logging
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 from fastapi import HTTPException
 
 from mta_project.models import DeviceEvent
 from mta_project.services.conflicts import register_conflict
-from mta_project.services.event_normalizer import canonical_stored_v1, canonical_v1
+from mta_project.services.event_normalizer import (
+    canonical_stored_v1,
+    canonical_v1,
+    parse_json,
+    validate_time_text,
+)
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
@@ -34,6 +40,38 @@ class CommercialConflict(Exception):
         self.detail = detail
 
 
+def _verify_sale_consistency(cur: sqlite3.Cursor, original: str):
+    """Check the persisted sale projection against its canonical source event."""
+    source = parse_json(original)
+    sale = cur.execute(
+        "SELECT event_id, device_id, session_id, product_id, price, payment, dispense, sold_at "
+        "FROM sales WHERE event_id=?", (source["event_id"],),
+    ).fetchone()
+    try:
+        if sale is None or source["event_type"] != "SALE":
+            raise ValueError("Missing or invalid sale projection")
+        data = source["data"]
+        if (
+            sale["device_id"] != source["device_id"]
+            or sale["session_id"] != source["session_id"]
+            or not isinstance(source["session_id"], str)
+            or not source["session_id"].strip()
+            or type(sale["price"]) is not int
+            or type(data.get("price")) is not int
+            or sale["price"] <= 0
+            or any(sale[field] != data.get(field) for field in ("product_id", "price", "payment", "dispense"))
+            or sale["payment"] != "SUCCESS"
+            or sale["dispense"] != "SUCCESS"
+        ):
+            raise ValueError("Inconsistent sale projection")
+        validate_time_text(sale["sold_at"])
+        if to_db_time(datetime.fromisoformat(sale["sold_at"])) != source["created_at"]:
+            raise ValueError("Inconsistent sale timestamp")
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        logger.warning("Historical sale consistency check failed")
+        raise HTTPException(503, "Event cannot be acknowledged") from None
+
+
 def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
     stored = cur.execute(
         "SELECT e.event_id, e.device_id, e.event_type, e.session_id, e.created_at, e.data "
@@ -42,6 +80,14 @@ def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
         (event.device_id, event.session_id),
     ).fetchone()
     if stored is None:
+        # A missing projection must not permit a second event for an already recorded sale.
+        orphan = cur.execute(
+            "SELECT 1 FROM events WHERE device_id=? AND session_id=? AND event_type='SALE' LIMIT 1",
+            (event.device_id, event.session_id),
+        ).fetchone()
+        if orphan is not None:
+            logger.warning("Historical sale consistency check failed")
+            raise HTTPException(503, "Event cannot be acknowledged")
         return
     try:
         if (
@@ -55,6 +101,7 @@ def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
     except (ValueError, TypeError, OverflowError, RecursionError):
         logger.warning("Sale session comparison unavailable")
         raise HTTPException(503, "Event cannot be acknowledged") from None
+    _verify_sale_consistency(cur, original)
     raise CommercialConflict(original, "SESSION_CONFLICT", "Sale session conflict")
 
 
@@ -87,6 +134,8 @@ def process_event(event: DeviceEvent):
                     raise HTTPException(503, "Event cannot be acknowledged")
                 if incoming != original:
                     raise CommercialConflict(original, "EVENT_ID_CONFLICT", "Event ID conflict")
+                if event.event_type == "SALE":
+                    _verify_sale_consistency(cur, original)
                 return {
                     "status": "already_accepted",
                     "event_id": event.event_id,

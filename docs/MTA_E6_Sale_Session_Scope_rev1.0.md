@@ -36,3 +36,16 @@ five real HTTP schema compatibility cases (0–4). Checks include sale count,
 revenue, stock, accepted event count, conflict identity/history and rollback.
 Only disposable test databases and test code changed; no runtime or migration
 changes. Expected full regression: 311 cases. Acceptance pending DEV execution.
+
+## E6.5a — historical sale consistency
+
+E6.4 DEV: 311 passed in 48.46s, eleven targeted in 10.98s, Ruff/ty clean.
+E6-F01/F02 remediation: verify sale projection by source event ID before
+identical SALE ACK or SESSION_CONFLICT. Compare device, session, product,
+integer price, successful payment/dispense and normalized timestamp. Missing
+or inconsistent projection returns safe 503 without repair or conflict write.
+Also refuse a new Event ID for a session whose SALE event exists without a
+matching sale projection. This extra lookup may scan events; index/performance
+review belongs to later operational optimization. Existing EVENT_ID_CONFLICT
+precedence retained. Eight new tests, expected full regression 319. No schema
+or migration changes. DEV execution and final acceptance pending.

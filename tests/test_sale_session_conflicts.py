@@ -199,3 +199,63 @@ def test_session_conflict_failure_and_retry(stocked, db, failure):
     assert db.execute(
         "SELECT COUNT(*) FROM event_conflict_history WHERE conflict_id=?", (row[0],),
     ).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("price", 250),
+    ("product_id", "WATER"),
+    ("payment", "FAILED"),
+    ("dispense", "FAILED"),
+    ("sold_at", "2026-12-06T09:00:00Z"),
+])
+def test_inconsistent_sale_session_refuses_ack(stocked, db, field, value):
+    original = _sale_body(stocked.device_id, new_id())
+    assert stocked.post("/api/v1/device/events", original)[0] == 200
+    with db:
+        db.execute(f"UPDATE sales SET {field}=? WHERE event_id=?", (value, original["event_id"]))
+    before = tuple(db.execute("SELECT * FROM sales WHERE event_id=?", (original["event_id"],)).fetchone())
+    other = {**original, "event_id": new_id()}
+    assert stocked.post("/api/v1/device/events", other) == (503, {"detail": "Event cannot be acknowledged"})
+    assert tuple(db.execute("SELECT * FROM sales WHERE event_id=?", (original["event_id"],)).fetchone()) == before
+    assert stock(db, stocked.device_id, "COLA") == 4
+    assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (other["event_id"],)).fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM event_conflicts WHERE session_id=?", (original["session_id"],)).fetchone()[0] == 0
+
+
+def test_identical_sale_missing_projection(stocked, db):
+    original = _sale_body(stocked.device_id, new_id())
+    assert stocked.post("/api/v1/device/events", original)[0] == 200
+    with db:
+        db.execute("DELETE FROM sales WHERE event_id=?", (original["event_id"],))
+    for body in (original, {**original, "event_id": new_id()}):
+        assert stocked.post("/api/v1/device/events", body) == (503, {"detail": "Event cannot be acknowledged"})
+    assert stock(db, stocked.device_id, "COLA") == 4
+    assert db.execute("SELECT COUNT(*) FROM sales WHERE device_id=?", (stocked.device_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM events WHERE session_id=?", (original["session_id"],)).fetchone()[0] == 1
+    assert db.execute("SELECT COUNT(*) FROM event_conflicts WHERE session_id=?", (original["session_id"],)).fetchone()[0] == 0
+
+
+def test_identical_sale_inconsistent_projection(stocked, db):
+    original = _sale_body(stocked.device_id, new_id())
+    assert stocked.post("/api/v1/device/events", original)[0] == 200
+    with db:
+        db.execute("UPDATE sales SET price=250 WHERE event_id=?", (original["event_id"],))
+    assert stocked.post("/api/v1/device/events", original) == (503, {"detail": "Event cannot be acknowledged"})
+    assert stock(db, stocked.device_id, "COLA") == 4
+    assert db.execute("SELECT price FROM sales WHERE event_id=?", (original["event_id"],)).fetchone()[0] == 250
+    assert db.execute("SELECT COUNT(*) FROM event_conflicts WHERE session_id=?", (original["session_id"],)).fetchone()[0] == 0
+
+
+def test_consistent_legacy_sale_timezone(stocked, db):
+    original = _sale_body(stocked.device_id, new_id())
+    assert stocked.post("/api/v1/device/events", original)[0] == 200
+    with db:
+        db.execute("UPDATE sales SET sold_at='2026-12-06T11:00:00+03:00' WHERE event_id=?",
+                   (original["event_id"],))
+    assert stocked.post("/api/v1/device/events", original) == (
+        200, {"status": "already_accepted", "event_id": original["event_id"]},
+    )
+    other = {**original, "event_id": new_id()}
+    assert stocked.post("/api/v1/device/events", other) == (409, {"detail": "Sale session conflict"})
+    _assert_accounting(db, stocked.device_id, original["session_id"], 1, 4)
+    assert db.execute("SELECT sold_at FROM sales WHERE event_id=?", (original["event_id"],)).fetchone()[0] == "2026-12-06T11:00:00+03:00"
