@@ -1,8 +1,10 @@
-"""E8.5 commercial time integration on disposable schema 7."""
+"""E8.5 commercial time integration on disposable schema 8."""
 
 import sqlite3
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
+from threading import Barrier, Event, local
 
 import pytest
 from fastapi import HTTPException
@@ -10,11 +12,13 @@ from fastapi import HTTPException
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
+    MigrationError,
     apply_baseline,
     apply_pending,
+    inspect,
 )
 from mta_project.models import DeviceEvent, Heartbeat
-from mta_project.services import events, faults
+from mta_project.services import events, faults, monitor
 from mta_project.services.event_sequence import (
     SequenceMetadata,
     plan_sequence,
@@ -328,3 +332,197 @@ def test_e856_sql_microsecond_guard(timed_db):
     events.process_event(_fault_event("ERROR_CLEAR", "F2", timestamp="2026-12-06T10:00:00.000002Z"))
     with pytest.raises(sqlite3.IntegrityError), timed_db:
         timed_db.execute("UPDATE device_errors SET cleared_at='2026-12-06T10:00:00.000000Z'")
+
+
+def _race(*calls):
+    barrier = Barrier(len(calls), timeout=10)
+
+    def run(call):
+        barrier.wait()
+        try:
+            return call()["status"]
+        except HTTPException as error:
+            return error.status_code
+
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        futures = [pool.submit(run, call) for call in calls]
+        return [future.result(timeout=20) for future in futures]
+
+
+def _sale(event_id, session_id):
+    event = _event(event_id=event_id)
+    event.session_id = session_id
+    return event
+
+
+def test_ct01_duplicate_delivery(timed_db):
+    results = _race(*[lambda: events.process_event(_event()) for _ in range(4)])
+    assert results.count("accepted") == 1
+    assert results.count("already_accepted") == 3
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+    assert timed_db.execute("SELECT COUNT(*) FROM sales").fetchone() == (1,)
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (4, RECEIPT)
+
+
+def test_ct02_last_can(timed_db):
+    with timed_db:
+        timed_db.execute("UPDATE inventory SET quantity=1")
+    results = _race(
+        lambda: events.process_event(_sale("E1", "S1")),
+        lambda: events.process_event(_sale("E2", "S2")),
+    )
+    assert results.count("accepted") == 1
+    assert results.count(400) == 1
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+    assert timed_db.execute("SELECT COUNT(*),SUM(price) FROM sales").fetchone() == (1, 150)
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (0, RECEIPT)
+
+
+def test_ct03_concurrent_load_unload(timed_db):
+    results = _race(
+        lambda: events.process_event(_event("LOAD", "E1", 3)),
+        lambda: events.process_event(_event("UNLOAD", "E2", 2)),
+    )
+    assert results == ["accepted", "accepted"]
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (2,)
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (6, RECEIPT)
+
+
+def test_ct04_regressing_clock(timed_db, monkeypatch):
+    clock = local()
+    monkeypatch.setattr(events, "server_received_at", lambda: clock.value)
+
+    def run(kind, event_id, timestamp):
+        clock.value = timestamp
+        return events.process_event(_event(kind, event_id))
+
+    results = _race(
+        lambda: run("LOAD", "E1", RECEIPT),
+        lambda: run("UNLOAD", "E2", EARLIER),
+    )
+    assert results == ["accepted", "accepted"]
+    assert timed_db.execute(
+        "SELECT event_id,received_at FROM events ORDER BY event_id"
+    ).fetchall() == [("E1", RECEIPT), ("E2", EARLIER)]
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (5, RECEIPT)
+
+
+def test_ct05_concurrent_fault_lifecycle(timed_db):
+    events.process_event(_fault_event("ERROR_SET", "F1"))
+    results = _race(
+        lambda: events.process_event(_fault_event("ERROR_SET", "F2")),
+        lambda: events.process_event(_fault_event("ERROR_CLEAR", "F3", timestamp=RECEIPT)),
+    )
+    assert results == ["accepted", "accepted"]
+    rows = timed_db.execute(
+        "SELECT status,clear_event_id FROM device_errors ORDER BY error_id"
+    ).fetchall()
+    assert rows in [[("CLEARED", "F3")], [("CLEARED", "F3"), ("ACTIVE", None)]]
+    expected = "NONE" if len(rows) == 1 else "COIN_JAM"
+    assert timed_db.execute("SELECT active_error FROM devices").fetchone() == (expected,)
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (3,)
+
+
+def test_ct06_monitor_snapshot(timed_db, monkeypatch):
+    # Enable WAL before the reader starts, so a writer can commit mid-read.
+    assert timed_db.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+    reading = Event()
+    resume = Event()
+    original = monitor.get_db_connection
+
+    @contextmanager
+    def paused_connection():
+        with original() as conn:
+            def trace(sql):
+                if sql.startswith("SELECT session_id, product_id, price, sold_at"):
+                    reading.set()
+                    resume.wait(timeout=15)
+
+            conn.set_trace_callback(trace)
+            try:
+                yield conn
+            finally:
+                conn.set_trace_callback(None)
+
+    monkeypatch.setattr(monitor, "get_db_connection", paused_connection)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(read_monitor, "MTA-001", include_time_metadata=True)
+        try:
+            assert reading.wait(timeout=10)
+            assert events.process_event(_event())["status"] == "accepted"
+        finally:
+            resume.set()
+        result = future.result(timeout=20)
+    assert result["inventory"][0]["quantity"] == 5
+    assert result["sales"] == []
+    assert result["summary"]["revenue"] == 0
+    current = read_monitor("MTA-001", include_time_metadata=True)
+    assert current["inventory"][0]["quantity"] == 4
+    assert len(current["sales"]) == 1
+    assert current["summary"]["revenue"] == 150
+
+
+def test_ct07_totals_beyond_history_limit(timed_db):
+    events.process_event(_event("LOAD", "LOAD1", 20))
+    for index in range(12):
+        events.process_event(_sale(f"E{index}", f"S{index}"))
+    result = read_monitor("MTA-001", include_time_metadata=True)
+    assert result["inventory"][0]["quantity"] == 13
+    assert len(result["sales"]) == 10
+    assert result["summary"]["sale_count"] == 12
+    assert result["summary"]["revenue"] == 1800
+
+
+@pytest.fixture
+def fail_commercial_commit(monkeypatch):
+    original = events.get_db_connection
+
+    @contextmanager
+    def fail():
+        with original() as conn:
+            def authorize(action, arg1, arg2, database, trigger):
+                if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            conn.set_authorizer(authorize)
+            yield conn
+
+    monkeypatch.setattr(events, "get_db_connection", fail)
+    return original
+
+
+def _assert_failed_commit(timed_db):
+    with pytest.raises(HTTPException) as exc:
+        events.process_event(_event())
+    assert exc.value.status_code == 503
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (0,)
+    assert timed_db.execute("SELECT COUNT(*) FROM sales").fetchone() == (0,)
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (5, None)
+
+
+def test_ct08_commit_failure(timed_db, fail_commercial_commit):
+    _assert_failed_commit(timed_db)
+
+
+def test_ct09_retry_after_failure(timed_db, fail_commercial_commit, monkeypatch):
+    _assert_failed_commit(timed_db)
+    monkeypatch.setattr(events, "get_db_connection", fail_commercial_commit)
+    monkeypatch.setattr(events, "server_received_at", lambda: EARLIER)
+    assert events.process_event(_event())["status"] == "accepted"
+    assert events.process_event(_event())["status"] == "already_accepted"
+    assert timed_db.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+    assert timed_db.execute("SELECT COUNT(*),SUM(price) FROM sales").fetchone() == (1, 150)
+    assert timed_db.execute("SELECT quantity,updated_at FROM inventory").fetchone() == (4, EARLIER)
+    assert timed_db.execute("SELECT received_at FROM sales").fetchone() == (EARLIER,)
+
+
+@pytest.mark.parametrize("occurred", ["invalid", "2026-12-06T08:00:00-05:00"])
+def test_ct10_inspection_detects_bad_history(timed_db, tmp_path, occurred):
+    events.process_event(_fault_event("ERROR_SET", "F1"))
+    events.process_event(_fault_event("ERROR_CLEAR", "F2", timestamp=RECEIPT))
+    with timed_db:
+        timed_db.execute("UPDATE device_errors SET occurred_at=?", (occurred,))
+    with pytest.raises(MigrationError, match="historical fault|Historical fault"):
+        inspect(tmp_path / "time.db")
+    assert timed_db.execute("SELECT occurred_at FROM device_errors").fetchone() == (occurred,)

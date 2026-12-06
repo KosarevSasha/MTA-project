@@ -90,3 +90,12 @@ Six additional E8.5.6 cases: migration preservation with populated/empty fault
 history, malformed historical time refusal, rebuild and COMMIT rollback, schema-8
 startup refusal. Expected 11 targeted new cases, 569 total; execution pending.
 Concurrency and consistent monitor snapshot tests still pending.
+
+008 DEV accepted at 1326e8c: 11 targeted in 5.32s, 27 commercial in 7.92s,
+569 full in 109.51s, Ruff/ty and fresh wheel smoke passed.
+CT01–CT10: concurrent duplicates, last stock, load/unload, thread-local clock
+regression, fault lifecycle race, forced WAL reader/writer interleaving,
+full revenue beyond history limit, COMMIT refusal and retry, inspection of
+malformed/reversed mixed-format history. Eleven new cases (CT10 parameterized),
+580 expected total. Tests only, runtime unchanged, DEV execution pending.
+Schema 8 remains API-blocked; no PROD changes.
