@@ -335,6 +335,19 @@ def _validate_gap_progress(conn: sqlite3.Connection):
         raise MigrationError("Gap status contradicts event history")
 
 
+def _validate_time_backfill(conn: sqlite3.Connection):
+    checks = (
+        "SELECT 1 FROM events WHERE device_time IS NOT created_at OR received_at IS NOT NULL",
+        "SELECT 1 FROM sales WHERE received_at IS NOT NULL",
+        "SELECT 1 FROM inventory WHERE updated_at IS NOT NULL",
+        "SELECT 1 FROM device_errors WHERE status IS NOT CASE WHEN clear_event_id IS NULL "
+        "THEN 'ACTIVE' ELSE 'CLEARED' END",
+    )
+    for query in checks:
+        if conn.execute(query + " LIMIT 1").fetchone() is not None:
+            raise MigrationError("Invalid historical time backfill")
+
+
 def _verify_sequences(conn: sqlite3.Connection, before: dict[str, int]):
     after = _sequences(conn)
     for name, value in before.items():
@@ -504,6 +517,9 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
     _integrity(conn)
     if migration.version >= 6 and migration.name == "sequence_integrity":
         _validate_gap_progress(conn)
+    if migration.version == 7 and migration.name == "event_time":
+        _validate_gap_progress(conn)
+        _validate_time_backfill(conn)
     _verify_preservation(conn, before)
     if _ledger(conn) != ledger_before:
         raise MigrationError("Migration ledger changed")

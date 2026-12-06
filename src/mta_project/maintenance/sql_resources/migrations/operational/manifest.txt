@@ -8,3 +8,5 @@
 005_event_sequence.sql
 006_sequence_integrity.schema.sql
 006_sequence_integrity.sql
+007_event_time.schema.sql
+007_event_time.sql
