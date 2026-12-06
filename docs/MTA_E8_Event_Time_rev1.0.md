@@ -25,3 +25,11 @@ conflicts and all gap states, empty-table high-water marks, rebuild and COMMIT
 failure with retry and no-op. Expected total 487; execution pending.
 Legacy lexical chronology and receipt enforcement remain service adaptation
 work; schema 7 remains blocked for operational API. No PROD changes.
+
+E8.2 accepted in DEV storage scope at 9de91d2: Ruff/ty passed, 7 final
+cases in 2.86s, 23 targeted in 9.06s, 487 full in 90.84s.
+E8.3 adds strict calendar parsing, UTC serialization, nullable normalization,
+server receipt capture, instant comparison and per-record high-water helper.
+Existing v1/display conversions untouched. New helpers not wired into services yet.
+32 unit cases expected; full total 519 pending DEV verification.
+The high-water helper must be used under the caller transaction, not as a global clock.
