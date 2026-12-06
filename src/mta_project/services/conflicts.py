@@ -1,5 +1,6 @@
 """Durable conflict registration, independent of commercial transactions."""
 
+import sqlite3
 from datetime import UTC, datetime
 
 from mta_project.services.event_normalizer import (

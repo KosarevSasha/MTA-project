@@ -148,3 +148,21 @@ def test_identical_not_registered(registry):
     with pytest.raises(ValueError, match="Identical"):
         conflicts.register_conflict("EVENT_ID_CONFLICT", event(), event())
     assert registry.execute("SELECT COUNT(*) FROM event_conflicts").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_conflict_registry_requires_schema_two(tmp_path, monkeypatch, version):
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as conn:
+        for name in BASELINE_FILES:
+            conn.executescript((ROOT / name).read_text(encoding="utf-8"))
+    if version == 1:
+        apply_baseline(path, tmp_path / "baseline.db")
+    monkeypatch.setenv("MTA_DB_PATH", str(path))
+    with pytest.raises(sqlite3.OperationalError):
+        register()
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE name='event_conflicts'"
+        ).fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
