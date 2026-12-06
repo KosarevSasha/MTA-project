@@ -19,7 +19,12 @@ from mta_project.services.event_normalizer import (
 )
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
-from mta_project.time_utils import nonregressing_time, normalize_calendar_time, server_received_at, to_db_time
+from mta_project.time_utils import (
+    nonregressing_time,
+    normalize_calendar_time,
+    server_received_at,
+    to_db_time,
+)
 from mta_project.validation import (
     SQLITE_INTEGER_MAX,
     bad_request,

@@ -7,10 +7,19 @@ from datetime import UTC, datetime
 import pytest
 from fastapi import HTTPException
 
-from mta_project.maintenance.migrations import BASELINE_FILES, ROOT, apply_baseline, apply_pending
+from mta_project.maintenance.migrations import (
+    BASELINE_FILES,
+    ROOT,
+    apply_baseline,
+    apply_pending,
+)
 from mta_project.models import DeviceEvent
 from mta_project.services import events
-from mta_project.services.event_sequence import SequenceMetadata, plan_sequence, record_sequence
+from mta_project.services.event_sequence import (
+    SequenceMetadata,
+    plan_sequence,
+    record_sequence,
+)
 
 RECEIPT = "2026-12-06T12:00:00.000000Z"
 EARLIER = "2026-12-06T11:00:00.000000Z"
