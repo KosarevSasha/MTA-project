@@ -28,7 +28,7 @@ def read_device(device_id: str):
             row = cur.fetchone()
 
     except sqlite3.Error:
-        logger.exception("Device lookup database failure")
+        logger.error("Device lookup database failure")
         raise HTTPException(
             status_code=503,
             detail="Database temporarily unavailable",
@@ -37,7 +37,7 @@ def read_device(device_id: str):
     if row is None:
         return {
             "status": "not_found",
-            "device_id": device_id,
+            "device_id": None,
         }
 
     found_id, machine_state, active_error, last_seen = tuple(row)
@@ -117,7 +117,7 @@ def read_monitor(device_id: str):
             )
             errors = [dict(row) for row in cur.fetchall()]
     except sqlite3.Error:
-        logger.exception("Monitor database failure")
+        logger.error("Monitor database failure")
         raise HTTPException(status_code=503, detail="Database temporarily unavailable")
 
     device = dict(device)

@@ -36,6 +36,8 @@ def require_device_key(device_id: str, supplied_key: str | None) -> None:
         not isinstance(expected, str)
         or len(expected) < 32
         or not isinstance(supplied_key, str)
+        or not expected.isascii()
+        or not supplied_key.isascii()
         or not hmac.compare_digest(expected, supplied_key)
     ):
         raise HTTPException(status_code=401, detail="Invalid device credentials")

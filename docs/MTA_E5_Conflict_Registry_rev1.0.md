@@ -165,3 +165,18 @@ still echoes event ID for compatibility. Request-path/infra access logs, privile
 operator free-text, valid-format secret strings and legacy stored data remain
 limitations requiring deployment/firmware review; not a blanket DLP guarantee.
 No PROD changes.
+
+## E5.7c.4 — final audit remediation (pending DEV tests)
+
+E5.7c.3: 283 passed in 41.73s, seven targeted in 1.93s, Ruff/ty clean.
+F03.1: bound new quantity/price to signed SQLite INTEGER maximum before INSERT;
+LOAD checks remaining integer headroom in the same transaction. SALE/UNLOAD
+require integer stock. OverflowError rolls back and returns safe 400. Historical
+comparison precedes new limits. This is a technical limit, not a capacity or
+pricing policy; aggregate revenue overflow remains a reporting-stage concern.
+F03.2: reject non-ASCII device credentials and non-ASCII operator usernames
+before string compare_digest. Deployment keys must be ASCII. F03.3: safe monitor
+DB failure logs and no untrusted device identifier in not-found response.
+No migration or historical rewrite. Final acceptance awaits regression and wheel
+checks; infrastructure logs, historical data, firmware and operator access remain
+release gates. F06/F07 deferred as previously agreed. No PROD changes.

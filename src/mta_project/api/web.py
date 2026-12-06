@@ -43,8 +43,10 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         attempts.popleft()
     if len(attempts) >= 5:
         raise HTTPException(429, "Too many login attempts. Try again later")
-    valid = hmac.compare_digest(username, "admin") and _verify_password(
-        password, digest
+    valid = (
+        username.isascii()
+        and hmac.compare_digest(username, "admin")
+        and _verify_password(password, digest)
     )
     if not valid:
         attempts.append(now)

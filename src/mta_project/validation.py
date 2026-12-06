@@ -6,6 +6,8 @@ import sqlite3
 
 from fastapi import HTTPException
 
+SQLITE_INTEGER_MAX = 2**63 - 1
+
 EVENT_DATA_FIELDS = {
     "LOAD": {"product_id", "quantity"},
     "UNLOAD": {"product_id", "quantity"},
@@ -46,6 +48,9 @@ def configured_fault_codes() -> frozenset[str]:
 
 
 def validate_new_event_identifiers(cur: sqlite3.Cursor, event):
+    for field in ("quantity", "price"):
+        if field in event.data and event.data[field] > SQLITE_INTEGER_MAX:
+            raise ValueError(f"data.{field} exceeds integer storage range")
     require_identifier(event.device_id, "device_id", 32)
     require_identifier(event.event_id, "event_id", 64)
     if event.session_id is not None:

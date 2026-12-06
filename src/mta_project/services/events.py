@@ -14,6 +14,7 @@ from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
 from mta_project.validation import (
+    SQLITE_INTEGER_MAX,
     bad_request,
     validate_event,
     validate_new_event_fields,
@@ -122,6 +123,7 @@ def process_event(event: DeviceEvent):
                     SET quantity = quantity - 1
                     WHERE device_id = ?
                       AND product_id = ?
+                      AND typeof(quantity) = 'integer'
                       AND quantity > 0
                     RETURNING quantity
                     """,
@@ -141,17 +143,20 @@ def process_event(event: DeviceEvent):
                     SET quantity = quantity + ?
                     WHERE device_id = ?
                       AND product_id = ?
+                      AND typeof(quantity) = 'integer'
+                      AND quantity <= ?
                     RETURNING quantity
                     """,
                     (
                         event.data["quantity"],
                         event.device_id,
                         event.data["product_id"],
+                        SQLITE_INTEGER_MAX - event.data["quantity"],
                     ),
                 )
 
                 if not cur.fetchall():
-                    raise ValueError("Inventory record not found")
+                    raise ValueError("Inventory record unavailable or integer range exceeded")
 
             elif event.event_type == "UNLOAD":
                 cur.execute(
@@ -160,6 +165,7 @@ def process_event(event: DeviceEvent):
                     SET quantity = quantity - ?
                     WHERE device_id = ?
                       AND product_id = ?
+                      AND typeof(quantity) = 'integer'
                       AND quantity >= ?
                     RETURNING quantity
                     """,
@@ -213,6 +219,9 @@ def process_event(event: DeviceEvent):
                 detail="Database temporarily unavailable",
             )
         raise bad_request(event.event_id, reason)
+
+    except OverflowError:
+        raise bad_request(event.event_id, "Integer storage range exceeded") from None
 
     except sqlite3.Error:
         logger.error("Event database failure")
