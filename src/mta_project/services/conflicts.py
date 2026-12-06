@@ -10,7 +10,7 @@ from mta_project.services.event_normalizer import (
 )
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
-from mta_project.validation import EVENTEVENT_DATA_FIELDS
+from mta_project.validation import EVENT_DATA_FIELDS
 
 _TYPES = frozenset({"EVENT_ID_CONFLICT", "SESSION_CONFLICT", "EVENT_SEQUENCE_CONFLICT"})
 _FIELDS = ("api_version", "event_id", "device_id", "event_type", "session_id", "created_at")
