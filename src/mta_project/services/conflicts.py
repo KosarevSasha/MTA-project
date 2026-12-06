@@ -10,16 +10,10 @@ from mta_project.services.event_normalizer import (
 )
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
+from mta_project.validation import EVENTEVENT_DATA_FIELDS
 
 _TYPES = frozenset({"EVENT_ID_CONFLICT", "SESSION_CONFLICT", "EVENT_SEQUENCE_CONFLICT"})
 _FIELDS = ("api_version", "event_id", "device_id", "event_type", "session_id", "created_at")
-_DATA_FIELDS = {
-    "LOAD": {"product_id", "quantity"},
-    "UNLOAD": {"product_id", "quantity"},
-    "SALE": {"product_id", "price", "payment", "dispense"},
-    "ERROR_SET": {"error_code"},
-    "ERROR_CLEAR": {"error_code"},
-}
 
 
 def _safe_payload(payload: str) -> tuple[str, bool]:
@@ -28,11 +22,11 @@ def _safe_payload(payload: str) -> tuple[str, bool]:
         raise TypeError("Invalid canonical event")
     if canonical_json(event) != payload:
         raise ValueError("Expected canonical event")
-    if event.get("api_version") != 1 or event.get("event_type") not in _DATA_FIELDS:
+    if event.get("api_version") != 1 or event.get("event_type") not in EVENT_DATA_FIELDS:
         raise ValueError("Unsupported conflict payload")
     safe = {key: event[key] for key in _FIELDS}
     data = {}
-    for key in _DATA_FIELDS[event["event_type"]]:
+    for key in EVENT_DATA_FIELDS[event["event_type"]]:
         if key not in event["data"]:
             continue
         value = event["data"][key]

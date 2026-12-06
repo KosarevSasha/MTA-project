@@ -36,9 +36,13 @@ def test_conflicting_load_is_not_acknowledged(mta, db, change):
 
 
 def test_identical_reordered_payload(mta, db):
-    body, status, _ = mta.event("LOAD", {"product_id": "COLA", "quantity": 3,
-                                           "extra": {"x": 1, "y": True}})
+    body, status, _ = mta.load("COLA", 3)
     assert status == 200
+    # Simulate a row accepted before strict field validation was introduced.
+    body["data"]["extra"] = {"x": 1, "y": True}
+    with db:
+        db.execute("UPDATE events SET data=? WHERE event_id=?",
+                   (json.dumps(body["data"]), body["event_id"]))
     other = {**body, "data": {"extra": {"y": True, "x": 1},
                               "quantity": 3, "product_id": "COLA"}}
     assert send(mta, other) == (200, {"status": "already_accepted", "event_id": body["event_id"]})
@@ -190,3 +194,48 @@ def test_http_conflict_failure_and_retry(mta, db, failure):
     assert db.execute(
         "SELECT occurrence_count FROM event_conflicts WHERE event_id=?", (body["event_id"],),
     ).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(("kind", "data"), [
+    ("LOAD", {"product_id": "COLA", "quantity": 1}),
+    ("UNLOAD", {"product_id": "COLA", "quantity": 1}),
+    ("SALE", {"product_id": "COLA", "price": 150, "payment": "SUCCESS", "dispense": "SUCCESS"}),
+    ("ERROR_SET", {"error_code": "DISPENSE_FAILURE"}),
+    ("ERROR_CLEAR", {"error_code": "DISPENSE_FAILURE"}),
+])
+def test_new_extra_fields_refused(mta, db, kind, data):
+    body, status, answer = mta.event(kind, {**data, "private_extension": "SYNTHETIC_SECRET"},
+                                     session_id="test-session")
+    assert status == 400
+    assert answer["detail"]["reason"] == "Unexpected event data fields"
+    assert "SYNTHETIC_SECRET" not in json.dumps(answer)
+    assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (body["event_id"],)).fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM sales WHERE device_id=?", (mta.device_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM device_errors WHERE device_id=?", (mta.device_id,)).fetchone()[0] == 0
+    assert stock(db, mta.device_id, "COLA") == 0
+
+
+def test_historical_extra_conflict_is_not_silently_normalized(mta, db):
+    body, status, _ = mta.load("COLA", 3)
+    assert status == 200
+    body["data"]["extra"] = "legacy-A"
+    with db:
+        db.execute("UPDATE events SET data=? WHERE event_id=?",
+                   (json.dumps(body["data"]), body["event_id"]))
+    assert send(mta, body)[1]["status"] == "already_accepted"
+    other = {**body, "data": {**body["data"], "extra": "legacy-B"}}
+    for _ in range(2):
+        assert send(mta, other) == (409, {"detail": "Event ID conflict"})
+    rows = db.execute(
+        "SELECT original_payload,incoming_payload,occurrence_count FROM event_conflicts WHERE event_id=?",
+        (body["event_id"],),
+    ).fetchall()
+    assert len(rows) == 2
+    for row in rows:
+        assert json.loads(row[0])["redacted"] is True
+        assert json.loads(row[1])["redacted"] is True
+        assert "legacy-" not in row[0] + row[1]
+        assert row[2] == 1
+    assert json.loads(db.execute("SELECT data FROM events WHERE event_id=?",
+                                 (body["event_id"],)).fetchone()[0]) == body["data"]
+    assert stock(db, mta.device_id, "COLA") == 3

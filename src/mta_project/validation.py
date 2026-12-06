@@ -3,6 +3,20 @@
 from fastapi import HTTPException
 
 
+EVENT_DATA_FIELDS = {
+    "LOAD": {"product_id", "quantity"},
+    "UNLOAD": {"product_id", "quantity"},
+    "SALE": {"product_id", "price", "payment", "dispense"},
+    "ERROR_SET": {"error_code"},
+    "ERROR_CLEAR": {"error_code"},
+}
+
+
+def validate_new_event_fields(event):
+    if event.data.keys() - EVENT_DATA_FIELDS[event.event_type]:
+        raise ValueError("Unexpected event data fields")
+
+
 def require_text(value, field):
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a non-empty string")

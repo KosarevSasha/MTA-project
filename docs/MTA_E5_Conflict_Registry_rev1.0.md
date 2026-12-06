@@ -113,3 +113,22 @@ version 3 required for final hardened deployment. The guard protects ordinary DM
 not privileged schema changes. HTTP compatibility tests cover versions 0–3.
 E5.7a accepted: 243 tests in 28.57s; 33 targeted in 3.71s; Ruff and ty clean.
 F03 remains open pending firmware contract verification. No PROD changes.
+
+## F03 decisions C10–C16 approved 06.12.2026
+
+Strict new-event field allowlist, no silent normalization before comparison,
+legacy retry compatibility, agreed identifier formats, product/fault dictionaries,
+no automatic historical rewrite, confidentiality in logs and API responses.
+Firmware audit: ESP-MTA-001 commit 994b87399fd7f5145e5fceeadecf7075d20f587c;
+FW01 unstable estimated timestamps on retry; FW02 key header and persistent 409
+FIFO handling require firmware integration review. Physical firmware not verified.
+E5.7b acceptance: 249 passed in 35.27s, six targeted, Ruff/ty and wheel checks clean.
+
+## E5.7c.1
+
+Shared v1 data field allowlist. BEGIN IMMEDIATE serializes existing-ID lookup and
+new insertion. Existing events compare full canonical data before new-field policy;
+identical historical retries remain acknowledged, conflicting retries retain E5/C9
+behavior. New IDs with extra data fields receive 400 before any event INSERT.
+No migration or historical rewrite. Unknown envelope fields, identifier formats,
+value validation, log/API sanitization remain subsequent F03 tasks. No PROD changes.

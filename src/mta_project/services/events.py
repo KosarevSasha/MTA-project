@@ -13,7 +13,7 @@ from mta_project.services.event_normalizer import canonical_stored_v1, canonical
 from mta_project.services.faults import clear_fault, set_fault
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import to_db_time
-from mta_project.validation import bad_request, validate_event
+from mta_project.validation import bad_request, validate_event, validate_new_event_fields
 
 logger = logging.getLogger("mta_project.mta_server")
 
@@ -38,6 +38,26 @@ def process_event(event: DeviceEvent):
 
     try:
         with get_db_connection() as conn, closing(conn.cursor()) as cur:
+            # Serialize lookup and insertion; never write rejected payloads, even temporarily.
+            conn.execute("BEGIN IMMEDIATE")
+            stored = cur.execute(
+                "SELECT event_id, device_id, event_type, session_id, created_at, data "
+                "FROM events WHERE event_id = ?", (event.event_id,),
+            ).fetchone()
+            if stored is not None:
+                try:
+                    original = canonical_stored_v1(stored)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    logger.warning("Event comparison unavailable: %s", event.event_id)
+                    raise HTTPException(503, "Event cannot be acknowledged")
+                if incoming != original:
+                    raise EventIDConflict(original)
+                return {
+                    "status": "already_accepted",
+                    "event_id": event.event_id,
+                }
+
+            validate_new_event_fields(event)
             cur.execute(
                 """
                 INSERT INTO events (
@@ -49,8 +69,6 @@ def process_event(event: DeviceEvent):
                     data
                 )
                 VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (event_id) DO NOTHING
-                RETURNING event_id
                 """,
                 (
                     event.event_id,
@@ -61,25 +79,6 @@ def process_event(event: DeviceEvent):
                     json.dumps(event.data),
                 ),
             )
-
-            if not cur.fetchall():
-                stored = cur.execute(
-                    "SELECT event_id, device_id, event_type, session_id, created_at, data "
-                    "FROM events WHERE event_id = ?", (event.event_id,),
-                ).fetchone()
-                try:
-                    if stored is None:
-                        raise ValueError("Missing original event")
-                    original = canonical_stored_v1(stored)
-                except (ValueError, TypeError, OverflowError, RecursionError):
-                    logger.warning("Event comparison unavailable: %s", event.event_id)
-                    raise HTTPException(503, "Event cannot be acknowledged")
-                if incoming != original:
-                    raise EventIDConflict(original)
-                return {
-                    "status": "already_accepted",
-                    "event_id": event.event_id,
-                }
 
             if event.event_type == "SALE":
                 cur.execute(
