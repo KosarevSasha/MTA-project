@@ -189,7 +189,7 @@ def _server(path, log_path):
         "MTA_DB_PATH": str(path),
         "MTA_ADMIN_PASSWORD_HASH": _password_hash(ADMIN_PASSWORD),
         "MTA_SESSION_SECRET": "s" * 48,
-        "MTA_DEVICE_KEYS": json.dumps({"MTA-001": "k" * 40}),
+        "MTA_DEVICE_KEYS": json.dumps({"MTA-001": "k" * 40, "MTA-002": "k" * 40}),
     }
     with log_path.open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(
@@ -455,3 +455,70 @@ def test_http_conflict_schema_compatibility(tmp_path, version):
             assert conn.execute(
                 "SELECT COUNT(*) FROM sqlite_schema WHERE name='event_conflicts'"
             ).fetchone() == (0,)
+
+
+@pytest.mark.parametrize("version", [0, 1, 2, 3, 4])
+def test_http_sale_session_schema_compatibility(tmp_path, version):
+    from virtualmta import VirtualMTA
+
+    path = tmp_path / "sale-compat.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for name in migrations.BASELINE_FILES:
+            conn.executescript((migrations.ROOT / name).read_text(encoding="utf-8"))
+        conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
+        for device_id in ("MTA-001", "MTA-002"):
+            conn.execute("INSERT INTO devices (device_id) VALUES (?)", (device_id,))
+            conn.execute("INSERT INTO inventory VALUES (?, 'COLA', 7)", (device_id,))
+    if version >= 1:
+        migrations.apply_baseline(path, tmp_path / "baseline.db")
+    if version >= 2:
+        root = tmp_path / "scripts"
+        directory = root / "migrations" / "operational"
+        directory.mkdir(parents=True)
+        for name in migrations.BASELINE_FILES:
+            shutil.copyfile(migrations.RESOURCE_ROOT / name, root / name)
+        packaged = migrations.RESOURCE_ROOT / "migrations" / "operational"
+        for script in packaged.glob("*.sql"):
+            if int(script.name[:3]) <= version:
+                shutil.copyfile(script, directory / script.name)
+        assert migrations.apply_pending(path, tmp_path / "before.db", root=root) == list(
+            range(2, version + 1)
+        )
+    assert migrations.inspect(path) == version
+    with _server(path, tmp_path / "sale-compat.log") as url:
+        first = VirtualMTA(url, "MTA-001", "k" * 40)
+        second = VirtualMTA(url, "MTA-002", "k" * 40)
+        original = {
+            "device_id": "MTA-001", "event_id": "E6-ORIGINAL", "session_id": "E6-SESSION",
+            "event_type": "SALE", "created_at": "2026-12-06T08:00:00Z",
+            "data": {"product_id": "COLA", "price": 150, "payment": "SUCCESS", "dispense": "SUCCESS"},
+        }
+        endpoint = "/api/v1/device/events"
+        assert first.post(endpoint, original) == (200, {"status": "accepted", "event_id": "E6-ORIGINAL"})
+        assert first.post(endpoint, original) == (200, {"status": "already_accepted", "event_id": "E6-ORIGINAL"})
+        duplicate = {**original, "event_id": "E6-DUPLICATE"}
+        expected = (503, {"detail": "Event cannot be acknowledged"}) if version < 2 else (
+            409, {"detail": "Sale session conflict"},
+        )
+        assert first.post(endpoint, duplicate) == expected
+        cross = {**original, "device_id": "MTA-002", "event_id": "E6-CROSS"}
+        status, answer = second.post(endpoint, cross)
+        assert status == (200 if version == 4 else 400)
+        if version == 4:
+            assert answer["status"] == "accepted"
+        else:
+            assert "status" not in answer
+    assert migrations.inspect(path) == version
+    with closing(sqlite3.connect(path)) as conn:
+        count = 2 if version == 4 else 1
+        assert conn.execute("SELECT COUNT(*), SUM(price) FROM sales").fetchone() == (count, 150 * count)
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (count,)
+        assert conn.execute("SELECT quantity FROM inventory ORDER BY device_id").fetchall() == [
+            (6,), (6 if version == 4 else 7,),
+        ]
+        if version >= 2:
+            assert conn.execute(
+                "SELECT conflict_type, event_id, original_event_id, occurrence_count FROM event_conflicts",
+            ).fetchall() == [("SESSION_CONFLICT", "E6-DUPLICATE", "E6-ORIGINAL", 1)]
+            assert conn.execute("SELECT COUNT(*) FROM event_conflict_history").fetchone() == (1,)
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

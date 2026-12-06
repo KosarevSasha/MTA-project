@@ -26,3 +26,13 @@ schemas 2/3 retain legacy global unique restriction (cross-device session
 collision returns prior 400), schema 4 allows independent sessions. No schema
 change. Invalid new payloads retain 400 before session lookup. E6.4 will verify
 concurrency, fault injection and the legacy HTTP behavior explicitly. No PROD changes.
+
+## E6.4 — concurrency, failure and schema compatibility tests
+
+E6.3 DEV accepted: 300 passed in 38.71s, four targeted in 2.28s, Ruff/ty clean.
+Added three synchronized two-request concurrency cases, three injected registry
+failure/retry cases (registry insert, history insert, deferred FK commit), and
+five real HTTP schema compatibility cases (0–4). Checks include sale count,
+revenue, stock, accepted event count, conflict identity/history and rollback.
+Only disposable test databases and test code changed; no runtime or migration
+changes. Expected full regression: 311 cases. Acceptance pending DEV execution.
