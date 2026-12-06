@@ -24,12 +24,38 @@ from mta_project.validation import (
 logger = logging.getLogger("mta_project.mta_server")
 
 
-class EventIDConflict(Exception):
+class CommercialConflict(Exception):
     """Carry the canonical original out of the rolled-back transaction."""
 
-    def __init__(self, original: str):
-        super().__init__("Event ID conflict")
+    def __init__(self, original: str, conflict_type: str, detail: str):
+        super().__init__(detail)
         self.original = original
+        self.conflict_type = conflict_type
+        self.detail = detail
+
+
+def _check_sale_session(cur: sqlite3.Cursor, event: DeviceEvent):
+    stored = cur.execute(
+        "SELECT e.event_id, e.device_id, e.event_type, e.session_id, e.created_at, e.data "
+        "FROM sales s LEFT JOIN events e ON e.event_id=s.event_id "
+        "WHERE s.device_id=? AND s.session_id=?",
+        (event.device_id, event.session_id),
+    ).fetchone()
+    if stored is None:
+        return
+    try:
+        if (
+            stored["event_id"] is None
+            or stored["device_id"] != event.device_id
+            or stored["session_id"] != event.session_id
+            or stored["event_type"] != "SALE"
+        ):
+            raise ValueError("Invalid sale event linkage")
+        original = canonical_stored_v1(stored)
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        logger.warning("Sale session comparison unavailable")
+        raise HTTPException(503, "Event cannot be acknowledged") from None
+    raise CommercialConflict(original, "SESSION_CONFLICT", "Sale session conflict")
 
 
 def process_event(event: DeviceEvent):
@@ -60,7 +86,7 @@ def process_event(event: DeviceEvent):
                     logger.warning("Event comparison unavailable")
                     raise HTTPException(503, "Event cannot be acknowledged")
                 if incoming != original:
-                    raise EventIDConflict(original)
+                    raise CommercialConflict(original, "EVENT_ID_CONFLICT", "Event ID conflict")
                 return {
                     "status": "already_accepted",
                     "event_id": event.event_id,
@@ -68,6 +94,8 @@ def process_event(event: DeviceEvent):
 
             validate_new_event_fields(event)
             validate_new_event_identifiers(cur, event)
+            if event.event_type == "SALE":
+                _check_sale_session(cur, event)
             cur.execute(
                 """
                 INSERT INTO events (
@@ -191,15 +219,15 @@ def process_event(event: DeviceEvent):
             "event_id": event.event_id,
         }
 
-    except EventIDConflict as conflict:
+    except CommercialConflict as conflict:
         # The commercial context has already rolled back and closed.
         try:
-            register_conflict("EVENT_ID_CONFLICT", conflict.original, incoming)
+            register_conflict(conflict.conflict_type, conflict.original, incoming)
         except (sqlite3.Error, ValueError, TypeError, OverflowError, RecursionError):
             logger.error("Conflict registration failed")
             raise HTTPException(503, "Event cannot be acknowledged")
         # No original data or foreign device identifiers in the response.
-        raise HTTPException(409, "Event ID conflict")
+        raise HTTPException(409, conflict.detail)
 
     except ValueError as error:
         raise bad_request(event.event_id, str(error))

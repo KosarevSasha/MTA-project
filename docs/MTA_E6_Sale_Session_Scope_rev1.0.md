@@ -12,3 +12,17 @@ on schemas 0–3. No automatic migration or PROD changes.
 E6.3 will prioritize Event ID comparison, then check sale session under
 BEGIN IMMEDIATE, record SESSION_CONFLICT separately after rollback, and emit
 409 only after registry commit. E6.4 concurrency/failure tests; E6.5 acceptance.
+
+## E6.3 — session conflict integration
+
+E6.2 DEV accepted: 296 passed in 38.90s, seven targeted in 9.12s,
+Ruff/ty and wheel checks passed. For new validated SALE events, lookup
+(device_id, session_id) under BEGIN IMMEDIATE before INSERT. Existing Event ID
+comparison takes precedence. Original event obtained by sales.event_id; missing,
+inconsistent or uncomparable original returns safe 503. Same-device duplicate
+session uses SESSION_CONFLICT after commercial rollback and returns 409 only
+after registry commit. Schemas 0/1 cannot persist conflicts and return 503;
+schemas 2/3 retain legacy global unique restriction (cross-device session
+collision returns prior 400), schema 4 allows independent sessions. No schema
+change. Invalid new payloads retain 400 before session lookup. E6.4 will verify
+concurrency, fault injection and the legacy HTTP behavior explicitly. No PROD changes.

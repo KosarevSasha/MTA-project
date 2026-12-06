@@ -187,8 +187,8 @@ class TestSale:
 
     def test_duplicate_session_id(self, stocked, db):
         body, *_ = stocked.sell("COLA")
-        _b, status, _a = stocked.event("SALE", body["data"], session_id=body["session_id"])
-        assert status == 400
+        _b, status, answer = stocked.event("SALE", body["data"], session_id=body["session_id"])
+        assert (status, answer) == (409, {"detail": "Sale session conflict"})
         assert stock_of(db, stocked, "COLA") == 4
 
     def test_sale_with_empty_stock(self, mta):
