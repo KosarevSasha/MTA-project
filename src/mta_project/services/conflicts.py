@@ -48,9 +48,12 @@ def _safe_payload(conn, payload: str) -> tuple[str, bool]:
         elif key == "product_id" and valid_identifier(value, 64):
             if conn.execute("SELECT 1 FROM products WHERE product_id=?", (value,)).fetchone():
                 data[key] = value
-        elif key == "error_code" and valid_identifier(value, 64):
-            if value in configured_fault_codes():
-                data[key] = value
+        elif (
+            key == "error_code"
+            and valid_identifier(value, 64)
+            and value in configured_fault_codes()
+        ):
+            data[key] = value
     safe["data"] = data
     complete = canonical_json(safe) == payload
     if not complete:

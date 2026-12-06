@@ -41,8 +41,8 @@ def process_event(event: DeviceEvent):
             event.event_id, event.device_id, event.event_type,
             event.session_id, event.created_at, event.data,
         )
-    except (ValueError, TypeError, OverflowError, RecursionError) as error:
-        raise bad_request(event.event_id, "Invalid event data")
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        raise bad_request(event.event_id, "Invalid event data") from None
 
     try:
         with get_db_connection() as conn, closing(conn.cursor()) as cur:
