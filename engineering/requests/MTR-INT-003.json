@@ -1,0 +1,31 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-003",
+  "created_at": "2026-12-07T07:18:37.625Z",
+  "description": "Intentional negative calibration: EXACT 606 against known 605 tests; expected FAILED, not E8 acceptance",
+  "target_commit": "78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
+  "development_stage": "MTR-DEV-07",
+  "level": "L2",
+  "profile": "STANDARD",
+  "environments": [
+    "ubuntu-26.04"
+  ],
+  "schemas": [
+    6
+  ],
+  "checks": [
+    "ruff",
+    "ty",
+    "pytest"
+  ],
+  "acceptance": {
+    "expected_tests": 606,
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 1
+  }
+}
