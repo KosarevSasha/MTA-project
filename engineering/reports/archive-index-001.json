@@ -1,0 +1,82 @@
+{
+  "archive_version": 1,
+  "records": [
+    {
+      "name": "MTR-INT-008-run-47778839973-attempt-1.json",
+      "artifact_id": 16040583633,
+      "run_id": 47778839973,
+      "status": "PASSED",
+      "sha256": "42f412cd030b9be537e09960f5a99831323bac1726efd007abaf1e62088452d1",
+      "zip_sha256": "d28e6c2ffd5111e914bf2594a7a32fb3a22d085203d53007c3537f24275e0684",
+      "git_blob": "a8427d878ec0909b22761e0a6455cff5480d22fa",
+      "bytes": 14186
+    },
+    {
+      "name": "preflight-47778338229-1.json",
+      "artifact_id": 16040853255,
+      "run_id": 47778338229,
+      "status": "REJECTED",
+      "sha256": "de79b90f679e48f986d3a9b70d4fce29917651dd946af83f0fc884bf73b31d3a",
+      "zip_sha256": "8547992232f4a4c3f092150e22ed4585f876e8df5bb8a8286b54523360bf28c5",
+      "git_blob": "5ae57deeba4dd722f85ac8eb13d92e8f72a29a9c",
+      "bytes": 385
+    },
+    {
+      "name": "MTR-INT-006-run-47772151747-attempt-1.json",
+      "artifact_id": 16039455965,
+      "run_id": 47772151747,
+      "status": "PASSED",
+      "sha256": "df4a977c4df4c52b9e04902ba06f8bcfa9c523359c16bbcaadc77fe8c1fb7ff2",
+      "zip_sha256": "6419d4cb4206a4a5f0ae69fd171bf661b42770afb154f602989ed242c2bfd43a",
+      "git_blob": "d6859137ad2cbe0ebfed17a1c7b2894fd04bd3a2",
+      "bytes": 30949
+    },
+    {
+      "name": "MTR-INT-005-run-47771622848-attempt-1.json",
+      "artifact_id": 16038631766,
+      "run_id": 47771622848,
+      "status": "ERROR",
+      "sha256": "1d2bb3c7b0df3d7d357c96a06688e92b1cac43ca724135379a07f3228bc59411",
+      "zip_sha256": "8fbbb51ade6033210cb5470b8bbd9b4a14c017a9a3b8564374f461d303a8ca47",
+      "git_blob": "04eed38d35860d943acbc0820efa32f0a8784d6f",
+      "bytes": 19010
+    },
+    {
+      "name": "MTR-INT-003-run-47770796498-attempt-1.json",
+      "artifact_id": 16038820760,
+      "run_id": 47770796498,
+      "status": "FAILED",
+      "sha256": "bc284f476af651697908f7f02b650569d80e1dfbf01e36140bec5b62127c8cee",
+      "zip_sha256": "5b48399dc8435fa953e53d230c2a65684653106877949a80b6772735464460f5",
+      "git_blob": "b252eafba12890369edfc8430ec2b76345973cc7",
+      "bytes": 7198
+    },
+    {
+      "name": "MTR-INT-002-run-47770397449-attempt-1.json",
+      "artifact_id": 16037349216,
+      "run_id": 47770397449,
+      "status": "PASSED",
+      "sha256": "4562b827d12a4e99864034c170520d886c501d54d30136627f766f7ef31ade9f",
+      "zip_sha256": "5315a65cd519796bdc6373e827a3f93d1dcddd054774d7b36620641e73ffbacd",
+      "git_blob": "8a713ffcd4d7df8c9f1cf32b65c70eb932d39961",
+      "bytes": 13598
+    },
+    {
+      "name": "MTR-INT-001-run-47770047729-attempt-1.json",
+      "artifact_id": 16037946722,
+      "run_id": 47770047729,
+      "status": "PASSED",
+      "sha256": "c53f182448c82c5021f4800bd13bc9054362d010115129e322e49b60dbfff6e2",
+      "zip_sha256": "8c6945b18917dcec8f46c9f6da74b06905a23cd4c877cad5ea03a21c2dabd78b",
+      "git_blob": "4621827aa23ff39b54efdec430865a89e57636cd",
+      "bytes": 7198
+    }
+  ],
+  "missing_machine_report": [
+    {
+      "test_id": "MTR-INT-004",
+      "run_id": 47771012292,
+      "reason": "preflight machine report not yet implemented; original logs only"
+    }
+  ]
+}

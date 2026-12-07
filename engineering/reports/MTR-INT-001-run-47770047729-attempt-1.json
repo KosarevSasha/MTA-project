@@ -1,0 +1,238 @@
+{
+  "finished": true,
+  "issues": [],
+  "jobs": [
+    {
+      "http_schema": 6,
+      "issues": [],
+      "job_id": "MTR-INT-001-J01",
+      "os": "ubuntu-26.04",
+      "records": [
+        {
+          "artifact": {
+            "id": 16037758831,
+            "sha256": "b178cf51eb4e5cf47fa5b124069c6a09987a1605f41fa1f23b61707bf29a7df8",
+            "verified": true
+          },
+          "duration_seconds": 44.680986,
+          "environment": {
+            "os": "Linux",
+            "python": "3.14.10",
+            "sqlite": "3.54.1",
+            "uv": "uv 0.13.13 (x86_64-unknown-linux-gnu)"
+          },
+          "facts": {
+            "checks": {
+              "pytest": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 42.654855,
+                    "exit_code": 0,
+                    "log": "pytest-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              },
+              "ruff": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.031863,
+                    "exit_code": 0,
+                    "log": "ruff-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              },
+              "ty": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.216244,
+                    "exit_code": 0,
+                    "log": "ty-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              }
+            },
+            "files": {
+              "pytest-1.log": {
+                "name": "pytest-1.log",
+                "sha256": "82668bffa3fd96987c6006b2cd23000d7a17d82e6f2eee2ea0f67db50aa86420",
+                "size_bytes": 741
+              },
+              "pytest.xml": {
+                "name": "pytest.xml",
+                "sha256": "a3ff3a866556e226865cb0df67d19824cfc3457eda6967b5ba699e73b0368d41",
+                "size_bytes": 69927
+              },
+              "ruff-1.log": {
+                "name": "ruff-1.log",
+                "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+                "size_bytes": 19
+              },
+              "ty-1.log": {
+                "name": "ty-1.log",
+                "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+                "size_bytes": 19
+              }
+            },
+            "issues": [],
+            "pytest": {
+              "cases": 605,
+              "errors": 0,
+              "failures": 0,
+              "passed": 605,
+              "skipped": 0,
+              "tests": 605
+            }
+          },
+          "finished_at": "2026-12-07T07:14:14.680126+00:00",
+          "http_schema": 6,
+          "job_id": "MTR-INT-001-J01",
+          "os": "ubuntu-26.04",
+          "plan_sha256": "a0830fc77fb335104d6692c0b17f0a5275197656e8987e09a50980888625ee77",
+          "result_version": 1,
+          "run_attempt": 1,
+          "run_id": 47770047729,
+          "runner_commit": "88052d5ffdb5e6ab773da336f43b74526f9d127c",
+          "setup": [
+            {
+              "duration_seconds": 0.003726,
+              "exit_code": 0,
+              "log": "setup-runner-sha.log",
+              "name": "runner-sha",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.007594,
+              "exit_code": 0,
+              "log": "setup-runner-clean.log",
+              "name": "runner-clean",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.00143,
+              "exit_code": 0,
+              "log": "setup-target-sha.log",
+              "name": "target-sha",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.007475,
+              "exit_code": 0,
+              "log": "setup-target-clean.log",
+              "name": "target-clean",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.007513,
+              "exit_code": 0,
+              "log": "setup-uv.log",
+              "name": "uv",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.665197,
+              "exit_code": 0,
+              "log": "setup-python.log",
+              "name": "python",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.815685,
+              "exit_code": 0,
+              "log": "setup-sync.log",
+              "name": "sync",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.264341,
+              "exit_code": 0,
+              "log": "setup-versions.log",
+              "name": "versions",
+              "reason": null,
+              "status": "COMPLETED"
+            }
+          ],
+          "started_at": "2026-12-07T07:13:29.999136+00:00",
+          "status": "PASSED",
+          "target_commit": "78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
+          "test_id": "MTR-INT-001",
+          "validation": {
+            "checks": {
+              "pytest": "PASSED",
+              "ruff": "PASSED",
+              "ty": "PASSED"
+            },
+            "issues": [],
+            "pytest": {
+              "cases": 605,
+              "errors": 0,
+              "failures": 0,
+              "passed": 605,
+              "skipped": 0,
+              "tests": 605
+            },
+            "status": "PASSED"
+          }
+        }
+      ],
+      "status": "PASSED"
+    }
+  ],
+  "plan": {
+    "development_stage": "MTR-DEV-07",
+    "jobs": [
+      {
+        "acceptance": {
+          "expected_tests": 605,
+          "max_errors": 0,
+          "max_failures": 0,
+          "max_skipped": 0
+        },
+        "checks": [
+          "ruff",
+          "ty",
+          "pytest"
+        ],
+        "http_schema": 6,
+        "job_id": "MTR-INT-001-J01",
+        "os": "ubuntu-26.04",
+        "python_version": "3.14.10",
+        "timeout_minutes": 20,
+        "uv_version": "0.13.13"
+      }
+    ],
+    "level": "L2",
+    "max_parallel_jobs": 1,
+    "parent_test_id": null,
+    "plan_version": 1,
+    "profile": "STANDARD",
+    "request_version": 1,
+    "runner_commit": "88052d5ffdb5e6ab773da336f43b74526f9d127c",
+    "target_commit": "78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
+    "test_id": "MTR-INT-001"
+  },
+  "plan_sha256": "a0830fc77fb335104d6692c0b17f0a5275197656e8987e09a50980888625ee77",
+  "report_version": 1,
+  "run_attempt": 1,
+  "run_id": 47770047729,
+  "runner_commit": "88052d5ffdb5e6ab773da336f43b74526f9d127c",
+  "status": "PASSED",
+  "target_commit": "78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
+  "test_id": "MTR-INT-001",
+  "unexpected_results": []
+}

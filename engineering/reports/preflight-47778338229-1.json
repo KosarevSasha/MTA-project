@@ -1,0 +1,14 @@
+{
+  "before_commit": "dadeb7527f0fca9a1f1a092c1a0ab9a9b298e92e",
+  "created_at": "2026-12-07T08:13:19.283116+00:00",
+  "finished": true,
+  "jobs": [],
+  "phase": "VALIDATING",
+  "reason": "unsupported checks",
+  "report_version": 1,
+  "run_attempt": 1,
+  "run_id": 47778338229,
+  "runner_commit": "61222bfa54e07e7b2b01ce9f6d860190bcce8b16",
+  "status": "REJECTED",
+  "test_id": null
+}
