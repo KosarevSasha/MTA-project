@@ -1,0 +1,100 @@
+name: MTR FINAL-02 cancellation calibration
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['engineering/calibration/final_02_control.json']
+permissions:
+  contents: read
+concurrency:
+  group: mtr-final-02-calibration
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      plan: ${{ steps.plan.outputs.plan }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 engineering/calibration/final_02_plan.py
+      - name: Persist original plan
+        if: steps.plan.outputs.mode == 'start'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: calibration-plan.json
+          if-no-files-found: error
+          retention-days: 30
+  execute:
+    needs: plan
+    if: needs.plan.outputs.mode == 'start'
+    name: MTR ${{ matrix.job_id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ fromJSON(needs.plan.outputs.plan).target_commit }}
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Execute normal sibling
+        if: matrix.job_id == 'MTR-FINAL-02-J01'
+        working-directory: runner
+        env:
+          MTR_PLAN: ${{ needs.plan.outputs.plan }}
+          MTR_JOB: ${{ toJSON(matrix) }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m engineering.test_runner.workflow_cli worker
+      - name: Upload sibling evidence
+        if: always() && matrix.job_id == 'MTR-FINAL-02-J01'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.job_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Hold for controlled supersession
+        if: matrix.job_id == 'MTR-FINAL-02-J02'
+        run: python3 -c "import time; print('FINAL-02 awaiting controlled supersession',flush=True); time.sleep(900)"
+  report:
+    needs: [plan, execute]
+    if: ${{ !cancelled() && needs.plan.outputs.mode == 'start' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: runner
+          persist-credentials: false
+      - working-directory: runner
+        env:
+          MTR_PLAN: ${{ needs.plan.outputs.plan }}
+          MTR_MATRIX_OUTCOME: ${{ needs.execute.result }}
+          MTR_READ_TOKEN: ${{ github.token }}
+        run: python3 -m engineering.test_runner.workflow_cli report
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: report/
+          if-no-files-found: error
+          retention-days: 30
