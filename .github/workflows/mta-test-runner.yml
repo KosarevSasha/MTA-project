@@ -7,6 +7,9 @@ on:
       - 'engineering/requests/**'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.event.head_commit.message == 'test(mtr): register FINAL-02.3 calibration' && 'mtr-final-02-3-isolated' || format('mtr-normal-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event.head_commit.message == 'test(mtr): register FINAL-02.3 calibration' }}
 jobs:
   plan:
     runs-on: ubuntu-26.04
@@ -78,6 +81,9 @@ jobs:
           git -C runner ls-files --eol -- README.md
           GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=NUL git -C runner status --porcelain
           GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=NUL git -C runner -c core.autocrlf=true status --porcelain
+      - name: Controlled calibration hold before execution
+        if: ${{ matrix.job_id == 'MTR-INT-014-J02' && github.event.head_commit.message == 'test(mtr): register FINAL-02.3 calibration' }}
+        run: python -c "import time; print('FINAL-02.3 hold',flush=True); time.sleep(600)"
       - name: Execute job
         working-directory: runner
         env:
@@ -87,7 +93,7 @@ jobs:
           PYTHONUTF8: '1'
         run: python -m engineering.test_runner.workflow_cli worker
       - name: Upload evidence
-        if: always()
+        if: ${{ always() && !(cancelled() && matrix.job_id == 'MTR-INT-014-J02') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: mtr-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.job_id }}
@@ -96,7 +102,7 @@ jobs:
           retention-days: 30
   report:
     needs: [plan, execute]
-    if: ${{ always() && needs.plan.result == 'success' }}
+    if: ${{ always() && needs.plan.result == 'success' && (!cancelled() || github.event.head_commit.message != 'test(mtr): register FINAL-02.3 calibration') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

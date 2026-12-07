@@ -1,0 +1,19 @@
+name: MTR FINAL-02.3 isolated cancellation
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['engineering/calibration/final_02_3_cancel.json']
+permissions:
+  contents: read
+concurrency:
+  group: mtr-final-02-3-isolated
+  cancel-in-progress: true
+jobs:
+  acknowledge:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: cat engineering/calibration/final_02_3_cancel.json

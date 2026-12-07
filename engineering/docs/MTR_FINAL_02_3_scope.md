@@ -1,0 +1,2 @@
+# FINAL-02.3
+Temporary calibration hooks in normal MTR workflow, only exact registration commit message and unique INT-014 J02. Normal jobs use unique run-specific concurrency group. J01 runs real tests, J02 held before worker, plan saved by ordinary planner. Authorized separate control commit supersedes isolated group after J01 evidence. Recover using unchanged normal recovery_cli and new Recovery Request. Remove temporary hooks after calibration; do not modify registered request. No server changes. No claims of completed recovery before evidence.
