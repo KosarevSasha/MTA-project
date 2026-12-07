@@ -1,0 +1,35 @@
+name: CI-003.1 wheel verification
+on:
+  push:
+    branches: [engineering/ci-pilot]
+    paths: ['.github/workflows/ci-003-1-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Verify fixed wheel smoke
+        run: |
+          git rev-parse HEAD
+          uv python install 3.14.10
+          uv sync --locked --python 3.14.10 --group dev --group test
+          uv run --no-sync ruff check tests/check_migration_wheel.py
+          uv run --no-sync ty check tests/check_migration_wheel.py
+          uv build --wheel --out-dir dist-verify
+          uv run --no-sync python tests/check_migration_wheel.py dist-verify/mta_project-0.1.0-py3-none-any.whl
