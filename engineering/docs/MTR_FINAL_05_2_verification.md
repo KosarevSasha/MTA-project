@@ -1,0 +1,5 @@
+# FINAL-05.2 — verification record
+
+2026-12-07: owner configured classic protection for engineering/test-runner. Before creation, screenshot showed Require linear history and Do not allow bypassing checked; Allow force pushes, Allow deletions, Lock branch and other requirements unchecked. Owner confirmed Create. Read-only branch API subsequently returned protected=true, protection.enabled=true, required_status_checks.enforcement_level=off. Individual effective rule settings are not exposed by this connector response. No destructive force-push/delete probe performed.
+
+HistoryGuard implementation 9d2d96121d7cc888ec2796b23f48660bf1905293: real branch audit run 47798612039 passed. Cross-platform self-test run 47798612061: Linux 134/134 (8.692s), Windows 134/134 (23.631s), all eight new history tests passed. This documentation addition is the non-destructive direct-commit compatibility probe; its actual success and subsequent audit are checked separately. No production changes. Guard detects after push and gates registration/recovery; it is not a pre-receive write barrier. Historical reports INT-016/017 remain to be independently archived.
