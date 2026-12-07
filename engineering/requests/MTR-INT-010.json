@@ -1,0 +1,31 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-010",
+  "created_at": "2026-12-07T08:34:21.079Z",
+  "description": "Live calibration of CONCURRENCY / CONCURRENT_SALES",
+  "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+  "development_stage": "MTR-DEV-08.6",
+  "level": "L2",
+  "profile": "CONCURRENCY",
+  "environments": [
+    "ubuntu-26.04"
+  ],
+  "schemas": [
+    6
+  ],
+  "checks": [
+    "pytest"
+  ],
+  "acceptance": {
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0,
+    "expected_tests": 3
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 1
+  },
+  "test_set": "CONCURRENT_SALES",
+  "repetitions": 5
+}
