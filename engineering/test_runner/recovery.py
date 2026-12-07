@@ -82,3 +82,13 @@ def recover_records(plan,r,original,jobs,artifacts,verify):
         report["status"]="ERROR"
         report["issues"].append("original workflow did not succeed")
     return report
+
+# All descendants of the first passport implementation use the strict
+# contract. Require a known commit; do not infer legacy from a failed lookup.
+PASSPORT_BASELINE="469cf2162cfeb6b3d95cf3b0fb67a341bf6f49b4"
+
+def passport_contract(original_sha,git):
+    require(isinstance(original_sha,str) and re.fullmatch(r"[0-9a-f]{40}",original_sha),"invalid original runner SHA")
+    require(git("cat-file","-t",original_sha)=="commit","original runner commit missing")
+    ancestor=git("merge-base",PASSPORT_BASELINE,original_sha)
+    return ancestor==PASSPORT_BASELINE

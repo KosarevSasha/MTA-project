@@ -70,3 +70,18 @@ def verify_inventory(root,manifest,archive_id,job,result):
     members.append({**fingerprint(root,"manifest.json"),"artifact_type":"EXECUTION",
                     "artifact_id":archive_id,"verified":True})
     return members,issues
+
+def plan_passport(artifact,raw,plan,run,attempt):
+    import io
+    import zipfile
+    from engineering.test_runner.recovery import read_plan
+    from engineering.test_runner.report_manager import plan_digest
+    request=dict(run_id=run,run_attempt=attempt,runner_commit=plan["runner_commit"],
+                 plan_sha256=plan_digest(plan),cancellation=None)
+    if read_plan(request,artifact,raw)!=plan:
+        raise ValueError("plan disagreement")
+    p=passport(artifact,raw,dict(test_id=plan["test_id"],run_id=run,run_attempt=attempt),"PLAN")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        data=z.read("mtr-plan.json")
+    return dict(passport=p,members=[dict(name="mtr-plan.json",artifact_type="PLAN",
+        artifact_id=artifact["id"],size_bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),verified=True)])

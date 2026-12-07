@@ -33,8 +33,23 @@ def main():
     require(not any(Path("engineering/reports").glob(f"*-run-{run}-attempt-{attempt}.json")),"archived report already exists")
     pa=[a for a in artifacts if a["name"]==f"mtr-plan-{run}-{attempt}"]
     require(len(pa)==1,"missing or duplicate original plan")
-    plan=read_plan(r,pa[0],api(f'/actions/artifacts/{pa[0]["id"]}/zip',download=True))
-    report=recover_records(plan,r,original,metadata["jobs"],artifacts,verified_result)
+    raw=api(f'/actions/artifacts/{pa[0]["id"]}/zip',download=True)
+    plan=read_plan(r,pa[0],raw)
+    # Determine the contract from immutable original runner source, not
+    # from a worker's optional manifest or a caller-provided switch.
+    from engineering.test_runner.artifact_passport import plan_passport
+    from engineering.test_runner.recovery import passport_contract
+    strict=passport_contract(r["runner_commit"],git)
+    def verify(a,j):
+        return verified_result(a,j,require_passport=strict)
+    report=recover_records(plan,r,original,metadata["jobs"],artifacts,verify)
+    report["artifact_passport_contract"]="required" if strict else "legacy"
+    try:
+        report["plan_artifact"]=plan_passport(pa[0],raw,plan,run,attempt)
+    except (ValueError,OSError,KeyError,TypeError) as exc:
+        report["issues"].append("plan artifact passport: "+str(exc))
+        if strict:
+            report["status"]="ERROR"
     report["recovery"]={"recovery_run_id":int(os.environ["GITHUB_RUN_ID"]),"recovery_run_attempt":int(os.environ["GITHUB_RUN_ATTEMPT"]),"recovery_runner_commit":head,"plan_artifact_id":pa[0]["id"],"plan_archive_digest":pa[0]["digest"],"cancellation_attestation":r["cancellation"]}
     path,digest=save_report(report,Path("recovered-report"))
     for row in report["jobs"]:

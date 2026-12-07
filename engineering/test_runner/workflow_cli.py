@@ -270,18 +270,12 @@ def reporting():
     if collection_error:
         report["issues"].append(collection_error)
     try:
-        from engineering.test_runner.artifact_passport import passport
-        from engineering.test_runner.recovery import read_plan
+        from engineering.test_runner.artifact_passport import plan_passport
         candidates=[a for a in artifacts["artifacts"] if a["name"]==f"mtr-plan-{run}-{attempt}"]
         if len(candidates)!=1: raise ValueError("missing or duplicate plan artifact")
         a=candidates[0]
         raw=api(f'/actions/artifacts/{a["id"]}/zip',download=True)
-        request=dict(run_id=run,run_attempt=attempt,runner_commit=plan["runner_commit"],plan_sha256=plan_digest(plan),cancellation=None)
-        if read_plan(request,a,raw)!=plan: raise ValueError("plan disagreement")
-        p=passport(a,raw,dict(test_id=plan["test_id"],run_id=run,run_attempt=attempt),"PLAN")
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            data=z.read("mtr-plan.json")
-        report["plan_artifact"]=dict(passport=p,members=[dict(name="mtr-plan.json",artifact_type="PLAN",artifact_id=a["id"],size_bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),verified=True)])
+        report["plan_artifact"]=plan_passport(a,raw,plan,run,attempt)
     except (ValueError,OSError,KeyError,TypeError) as exc:
         report["status"]="ERROR"
         report["issues"].append("plan artifact: "+str(exc))
