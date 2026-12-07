@@ -1,0 +1,30 @@
+{
+  "archive_path": "engineering/reports/MTR-INT-018-run-47803151586-attempt-1.json",
+  "member": {
+    "artifact_id": 16052331353,
+    "artifact_type": "REPORT",
+    "name": "MTR-INT-018-run-47803151586-attempt-1.json",
+    "sha256": "2a27779f5aa14280890ec28fce665c08226678d2f189bcbf70f463d533a0a60d",
+    "size_bytes": 37103,
+    "verified": true
+  },
+  "passport": {
+    "artifact_id": 16052331353,
+    "artifact_type": "REPORT",
+    "created_at": "2026-12-07T10:46:40Z",
+    "expires_at": "2027-01-06T10:46:39Z",
+    "file_name": "mtr-report-47803151586-1.zip",
+    "job_id": null,
+    "run_attempt": 1,
+    "run_id": 47803151586,
+    "sha256": "25ce6a96f3b2f6955bc4483566b2404f9c092223699b73eee466d49c2a656227",
+    "size_bytes": 3636,
+    "test_id": "MTR-INT-018",
+    "url": "https://api.github.com/repos/KosarevSasha/MTA-project/actions/artifacts/16052331353/zip",
+    "verified": true
+  },
+  "registry_version": 1,
+  "runner_commit": "f6d8d35157ce258ed7250f404114032f24c89285",
+  "status": "PASSED",
+  "verified_at": "2026-12-07T16:28:20.561007+00:00"
+}
