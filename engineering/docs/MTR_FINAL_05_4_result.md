@@ -1,0 +1,2 @@
+# FINAL-05.4 functional verification
+294/294 self-tests run 47804006864. INT-019 run 47804764136 PASSED (4 x 605); all 16 statuses independently inspected in INT-021. INT-020 run 47805824841 calibration PASSED both OS, real timeout with fixed injected commands, expected machine ERROR. INT-021 run 47806948846 PASSED using actual INT-019 artifacts, full recovery PASSED and two controlled missing/unavailable cases ERROR with 12 unaffected checks PASSED and four unknown ERROR. No real artifacts deleted. Permanent archive still pending. No server changes.

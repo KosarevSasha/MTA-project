@@ -191,10 +191,27 @@ def verified_result(artifact, job):
         if r.get("status") in ("PASSED","FAILED") or "validation" in r:
             facts=r["facts"]
             check=validate(job,facts,root)
-            if check!=r["validation"] or check["status"]!=r["status"]:
-                raise ValueError("independent validation disagrees")
+            original=r.get("validation")
+            if check!=original or check["status"]!=r["status"]:
+                # Preserve raw claims separately; only independently verified
+                # outcomes may populate the terminal summary.
+                if not isinstance(original,dict) or not job.get("checks"):
+                    raise ValueError("independent validation disagrees")
+                r["worker_validation"]=original
+                r["worker_status"]=r["status"]
+                r["validation"]=check
+                r["status"]="ERROR"
+                r["reason"]="independent validation disagrees"
+                r["verification_issues"]=["independent validation disagrees"]
             from engineering.test_runner.environment_passport import read_passport
-            read_passport(root,r,job)
+            try:
+                read_passport(root,r,job)
+            except (ValueError,OSError,KeyError,IndexError) as exc:
+                r["status"]="ERROR"
+                r.setdefault("reason","environment passport verification failed")
+                r.setdefault("verification_issues",[]).append(f"environment passport: {exc}")
+                # A missing passport prevents job acceptance but does not erase
+                # verified individual command outcomes.
         r["artifact"]={"id":artifact["id"],"sha256":digest,"verified":True}
         return r
 

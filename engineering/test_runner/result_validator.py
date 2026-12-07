@@ -8,18 +8,25 @@ def validate(job, facts, root):
     checks = facts["checks"]
     if set(checks) != set(job["checks"]):
         issues.append("execution checks differ from plan")
+    damaged=set()
     for name, saved in facts["files"].items():
         try:
             if fingerprint(root, name) != saved:
+                damaged.add(name)
                 issues.append(f"evidence changed: {name}")
         except (EvidenceError, OSError) as exc:
+            damaged.add(name)
             issues.append(str(exc))
     for check in job["checks"]:
         record = checks.get(check, {})
         steps = record.get("steps", [])
         status = "ERROR"
         if record.get("status") == "NOT_RUN":
-            outcomes[check] = "NOT_RUN"
+            if steps or record.get("reason")!="deadline exhausted":
+                outcomes[check]="ERROR"
+                issues.append(f"{check}: unconfirmed non-execution")
+            else:
+                outcomes[check]="NOT_RUN"
             continue
         required = [f"{check}-1.log"]
         if check == "pytest":
@@ -28,7 +35,7 @@ def validate(job, facts, root):
             required.append("wheel-smoke.log")
         if len(steps) != len(required):
             issues.append(f"{check}: incomplete command evidence")
-        elif any(s.get("log") != name or name not in facts["files"]
+        elif any(s.get("log") != name or (name not in facts["files"] or name in damaged)
                  for s, name in zip(steps, required)):
             issues.append(f"{check}: missing command log")
         elif any(s.get("status") != "COMPLETED" or type(s.get("exit_code")) is not int for s in steps):
@@ -42,7 +49,7 @@ def validate(job, facts, root):
                     names=xml_names(job)
                     iterations=[junit(root,name) for name in names]
                     totals={k:sum(r[k] for r in iterations) for k in iterations[0]}
-                    if totals!=facts["pytest"] or any(name not in facts["files"] for name in names):
+                    if totals!=facts["pytest"] or any(name not in facts["files"] or name in damaged for name in names):
                         raise EvidenceError("missing or inconsistent collected JUnit")
                     if len(names)>1 and iterations!=facts.get("pytest_iterations"):
                         raise EvidenceError("iteration counters disagree")

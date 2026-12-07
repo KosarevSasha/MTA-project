@@ -135,6 +135,22 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                         other["issues"].append("reused artifact ID")
                 else:
                     artifact_ids[aid] = row
+    violations=[]
+    for row in rows:
+        # Keep job/check context, no deduplication by message across operations.
+        for check, outcome in row.get("check_results",{}).items():
+            if outcome["status"] in ("FAILED","ERROR","NOT_RUN"):
+                violations.append(dict(job_id=row["job_id"],check=check,
+                    status=outcome["status"],reason=outcome["reason"]))
+        for reason in row["issues"]:
+            violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
+        for record in row["records"]:
+            for reason in record.get("verification_issues",[]):
+                violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
+            for reason in (record.get("validation") or {}).get("issues",[]):
+                violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
+            if record.get("status") in ("ERROR","CANCELLED") and record.get("reason"):
+                violations.append(dict(job_id=row["job_id"],check=None,status=record["status"],reason=record["reason"]))
     statuses = {row["status"] for row in rows}
     if not finished:
         status = "IN_PROGRESS"
@@ -150,7 +166,7 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
             "runner_commit": plan["runner_commit"], "target_commit": plan["target_commit"],
             "run_id": run_id, "run_attempt": run_attempt, "plan_sha256": digest,
             "finished": finished, "status": status, "plan": copy.deepcopy(plan),
-            "jobs": rows, "unexpected_results": unexpected, "issues": issues}
+            "jobs": rows, "unexpected_results": unexpected, "issues": issues, "violations":violations}
 
 
 def save_report(report, directory):
