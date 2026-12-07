@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engineering.test_runner.request_manager import register_request, RequestRejected
+from engineering.test_runner.request_manager import register_request, RequestRejected, RegistrationError
 from engineering.test_runner.test_planner import build_plan
 from engineering.test_runner.environment_manager import prepare
 from engineering.test_runner.test_executor import Deadline, execute
@@ -45,7 +45,7 @@ def write_json(path, obj):
         f.write(canonical_bytes(obj))
 
 
-def planning():
+def _planning():
     req = register_request(Path.cwd(), os.environ["MTR_BEFORE"],
                            os.environ["GITHUB_SHA"], TRUSTED_TARGETS)
     if req["target_commit"] not in TRUSTED_TARGETS:
@@ -56,6 +56,26 @@ def planning():
                            ("parallel",plan["max_parallel_jobs"])):
             f.write(key+"="+json.dumps(value,separators=(",",":"),ensure_ascii=True)+"\n")
     print("MTR plan",plan["test_id"],plan_digest(plan),flush=True)
+
+
+def planning():
+    try:
+        _planning()
+    except (RequestRejected, RegistrationError) as exc:
+        # The request may not even contain a valid ID. Identify the rejection by
+        # the authoritative push SHA and run attempt, never by untrusted JSON.
+        run, attempt = run_identity()
+        status = "REJECTED" if isinstance(exc, RequestRejected) else "ERROR"
+        report = {"report_version":1, "test_id":None, "runner_commit":os.environ["GITHUB_SHA"],
+                  "before_commit":os.environ["MTR_BEFORE"], "run_id":run, "run_attempt":attempt,
+                  "finished":True, "status":status, "phase":"VALIDATING",
+                  "created_at":utc(), "reason":str(exc), "jobs":[]}
+        directory=Path.cwd()/"mtr-preflight"
+        directory.mkdir(exist_ok=False)
+        path=directory/f"preflight-{run}-{attempt}.json"
+        write_json(path,report)
+        print("MTR PREFLIGHT",status,hashlib.sha256(path.read_bytes()).hexdigest(),flush=True)
+        raise
 
 
 def job_identity(plan, job):
