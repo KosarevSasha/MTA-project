@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "run_id": 47789331080,
+  "run_attempt": 1,
+  "runner_commit": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+  "plan_sha256": "6d7b06629bc52eb10ff86cf2a35ef27dd98c979556cab4c90b099afd29159829",
+  "cancellation": {
+    "reason": "Authorized FINAL-02.3 controlled supersession: control commit 3b50a56aab35b68f364ddffd1cc20d319d9ae83f, successful control run 47789650478, original run cancelled after J01 evidence persisted.",
+    "job_ids": [
+      "MTR-INT-015-J02"
+    ]
+  }
+}
