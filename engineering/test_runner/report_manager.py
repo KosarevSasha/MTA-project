@@ -1,5 +1,6 @@
 """Versioned matrix report, with fail-closed identity and evidence checks."""
 import copy
+from engineering.test_runner.check_status import check_summary
 import hashlib
 import json
 import re
@@ -112,6 +113,15 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                     problems.append("missing terminal reason")
         if problems:
             row["status"] = "ERROR"
+        if finished or records:
+            # Reconciled terminal evidence has explicit outcomes. If identity
+            # or artifact association is inconsistent, do not trust them.
+            summary = records[0].get("check_results") if len(records)==1 and not problems else None
+            if (not isinstance(summary,dict) or set(summary)!=set(job["checks"]) or
+                any(not isinstance(v,dict) or v.get("status") not in CHECK_STATES or
+                    not isinstance(v.get("reason"),str) or not v["reason"].strip() for v in summary.values())):
+                summary=check_summary(job,records if not problems else [])
+            row["check_results"]=copy.deepcopy(summary)
         rows.append(row)
     artifact_ids = {}
     for row in rows:

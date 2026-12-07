@@ -103,6 +103,7 @@ def worker():
     evidence=runner.parent/"evidence"
     evidence.mkdir()
     r=job_identity(plan,job)
+    r["execution_started"]=False
     r["started_at"]=utc()
     started=time.monotonic()
     try:
@@ -114,6 +115,7 @@ def worker():
                                     runner,target,results,uv,deadline)
         r["environment"]=actual
         r["setup"]=stages
+        r["execution_started"]=True
         raw=execute(job,Path(uv).resolve(),target,results,env,deadline)
         facts=collect(job,raw,results)
         r["facts"]=facts
@@ -186,7 +188,7 @@ def verified_result(artifact, job):
                 with (root/name).open("xb") as f:
                     f.write(z.read(entry))
         r=json.loads((root/"result.json").read_text(encoding="utf-8"))
-        if r.get("status") in ("PASSED","FAILED"):
+        if r.get("status") in ("PASSED","FAILED") or "validation" in r:
             facts=r["facts"]
             check=validate(job,facts,root)
             if check!=r["validation"] or check["status"]!=r["status"]:

@@ -1,0 +1,2 @@
+# FINAL-05.3 functional result
+Self-test run 47802362096: Linux 139/139, Windows 139/139. INT-018 runner f6d8d35157ce258ed7250f404114032f24c89285, run 47803151586, four PASSED, EXACT 605 each, reporter PASSED with mandatory environment passport checks. Report artifact 16052331353 JSON SHA-256 2a27779f5aa14280890ec28fce665c08226678d2f189bcbf70f463d533a0a60d. History audit 47803151712 PASSED. Functional success confirmed; separate extraction of passport values and permanent archive remain pending, no claim of completion of those tasks.
