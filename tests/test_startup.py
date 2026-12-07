@@ -211,11 +211,11 @@ def test_e82_schema7_startup_blocked(tmp_path, monkeypatch):
     assert path.read_bytes() == before
 
 
-def test_e856_schema8_startup_blocked(tmp_path, monkeypatch):
+def test_e863_schema8_startup_supported(tmp_path, monkeypatch):
     path = tmp_path / "operational.db"
     _legacy(path)
     apply_baseline(path, tmp_path / "baseline.db")
     assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8]
     before = path.read_bytes()
-    _check_startup(path, monkeypatch, ready=False)
+    _check_startup(path, monkeypatch, ready=True)
     assert path.read_bytes() == before

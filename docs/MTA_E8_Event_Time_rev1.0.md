@@ -109,3 +109,29 @@ HTTP test fixture gains --http-schema 6/8 (default 6); schema 8 startup remains
 blocked in this package, so use default until next stage. Explicit inventory
 column lists in cross-device fixtures. Two new tests, expected 582 total.
 No deployment; further compatibility audit and startup enablement pending.
+
+E8.6.1 DEV accepted 2026-12-07 at a1011ae: 91 targeted in 19.55s,
+582 full in 109.70s; Ruff/ty passed (engineer console screenshots).
+
+## E8.6.2–3 — schema 8 DEV admission
+
+TM37–TM44 approved by project engineer 2026-12-07:
+- TM37: retain operational schema support 0–6.
+- TM38: keep intermediate schema 7 blocked.
+- TM39: admit schema 8 for DEV tests after static review.
+- TM40: preserve existing successful API v1 response contract.
+- TM41: run full regression separately with HTTP schemas 6 and 8.
+- TM42: verify persisted time fields, idempotency, inventory and fault lifecycle through HTTP.
+- TM43: no automatic DB migration at startup.
+- TM44: E8 DEV acceptance does not authorize PROD deployment.
+
+Static review covered startup, storage, API v1, event/fault/heartbeat/monitor
+services, registry, normalization/classification, validation, migration inspection,
+008 chronology constraints and relevant HTTP fixtures/tests and Monitor template.
+No additional blocking incompatibility identified in reviewed paths; this is not
+proof of absence of defects. Keep historical migration scripts unchanged.
+Schema 8 added to startup allowlist; schema 7 remains blocked. Startup test now
+expects schema 8 readiness without DB mutation. No automatic migration added.
+Expected baseline 582 cases per HTTP schema; dual regressions and explicit HTTP
+time-field coverage pending. API v2 publication, Linux/PROD gates remain open.
+This DEV branch must not be deployed to FirstVDS. No PROD changes authorized.
