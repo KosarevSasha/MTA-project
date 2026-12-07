@@ -1,0 +1,26 @@
+[
+  {
+    "number": 20,
+    "run": 47805824841,
+    "artifact_id": 16054250549,
+    "sha256": "aa979ece27cfce1f21e0647aaac9c3461d99fbee99946cefd859febcf990e151"
+  },
+  {
+    "number": 21,
+    "run": 47806948846,
+    "artifact_id": 16053741635,
+    "sha256": "d1d60d1af3d7aa90e679a86a6983b05a3d9b9aef59b8c1ed5ddebed1741aee6f"
+  },
+  {
+    "number": 22,
+    "run": 47860733324,
+    "artifact_id": 16078052256,
+    "sha256": "3ec6b2b7624d2463131855dd2d25c084991c8bc536030a3909c0776c8c2d9ea9"
+  },
+  {
+    "number": 25,
+    "run": 47866273261,
+    "artifact_id": 16080656797,
+    "sha256": "b1c942ca55d8ad2f98bca4842f058bc729a8c91a151f9481eed8f899946b2b97"
+  }
+]
