@@ -1,6 +1,7 @@
-"""MTR v1: initial strict request validation; no execution or Git authorization."""
+"""MTR v1 structural validation and read-only Git registration checks."""
 import json
 import re
+import subprocess
 from datetime import datetime
 
 
@@ -99,4 +100,104 @@ def parse_request(raw):
             require(type(acc[key]) is int and acc[key] == 0, "zero tolerance in initial MVP")
     else:
         fields(acc, ())
+    validate_profile(req)
+    return req
+
+def validate_profile(req):
+    """Reject unsupported combinations rather than silently weaken a profile."""
+    profile, level = req["profile"], req["level"]
+    os_set, schemas, checks = set(req["environments"]), set(req.get("schemas") or []), set(req["checks"])
+    linux, both = {"ubuntu-26.04"}, {"ubuntu-26.04", "windows-2025"}
+    full = {"ruff", "ty", "pytest", "wheel_smoke"}
+    if level in ("L1", "L2", "L3"):
+        require(os_set == linux, "L1-L3 default to Linux in initial implementation")
+    if level == "L3":
+        require(schemas == {6, 8} and "pytest" in checks, "L3 requires full regression")
+    if level == "L4":
+        require(os_set == both and schemas == {6, 8} and full <= checks, "L4 requires complete release matrix")
+    if profile == "STANDARD":
+        require(os_set == linux and len(schemas) == 1 and {"ruff", "ty", "pytest"} <= checks,
+                "invalid STANDARD profile")
+    elif profile == "REGRESSION":
+        require(schemas == {6, 8} and "pytest" in checks, "invalid REGRESSION profile")
+    elif profile == "CROSS_PLATFORM":
+        require(os_set == both and schemas == {6, 8} and "pytest" in checks, "invalid CROSS_PLATFORM profile")
+    elif profile == "RELEASE":
+        require(level == "L4", "RELEASE requires L4")
+    elif profile == "CUSTOM":
+        pass
+    else:
+        raise RequestRejected(f"profile not implemented yet: {profile}")
+
+
+class RegistrationError(RuntimeError):
+    """Git infrastructure or evidence is unavailable."""
+
+
+def git(repo, *args, allowed=(0,)):
+    try:
+        p = subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                           timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RegistrationError("Git unavailable") from exc
+    if p.returncode not in allowed:
+        raise RegistrationError(f"Git {args[0]} failed: {p.returncode}")
+    return p
+
+
+def output(repo, *args):
+    return git(repo, *args).stdout.decode("utf-8", errors="strict").strip()
+
+
+def require_commit(repo, sha):
+    require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) is not None, "invalid commit SHA")
+    p = git(repo, "cat-file", "-t", sha, allowed=(0, 1, 128))
+    require(p.returncode == 0 and p.stdout.strip() == b"commit", "unknown or non-commit SHA")
+
+
+def register_request(repo, before, head, trusted_tips):
+    """Read-only validation of one push and its immutable request.
+
+    trusted_tips must originate from independently approved refs, never the request.
+    Caller must supply a complete, non-shallow checkout and trusted event SHAs.
+    """
+    if output(repo, "rev-parse", "--is-shallow-repository") != "false":
+        raise RegistrationError("full Git history required")
+    require_commit(repo, before)
+    require_commit(repo, head)
+    require(output(repo, "rev-list", "--parents", "-n", "1", head).split() == [head, before],
+            "one non-merge commit required")
+    prefix = "engineering/requests/"
+    changes = git(repo, "diff", "--name-status", "-z", "--no-renames", before, head).stdout.split(b"\0")
+    require(len(changes) == 3 and changes[0] == b"A" and changes[-1] == b"",
+            "registration commit must add exactly one file")
+    path = changes[1].decode("utf-8")
+    require(path.startswith(prefix) and path.endswith(".json"), "invalid request path")
+    ident = path[len(prefix):-5]
+    require(test_id(ident), "invalid request filename")
+    entry = output(repo, "ls-tree", head, "--", path)
+    require(entry.startswith("100644 blob "), "request must be a regular file")
+    history = output(repo, "log", "--full-history", "--format=%H", before, "--", path)
+    require(not history, "test ID previously registered")
+    raw = git(repo, "show", f"{head}:{path}").stdout
+    require(len(raw) <= 65536, "request too large")
+    try:
+        req = parse_request(raw.decode("utf-8"))
+    except UnicodeError as exc:
+        raise RequestRejected("invalid UTF-8 request") from exc
+    require(req["test_id"] == ident, "filename and ID differ")
+    parent = req.get("parent_test_id")
+    if parent:
+        parent_path = f"{prefix}{parent}.json"
+        p = git(repo, "cat-file", "-e", f"{before}:{parent_path}", allowed=(0, 1, 128))
+        require(p.returncode == 0, "parent request missing")
+        old = parse_request(git(repo, "show", f"{before}:{parent_path}").stdout.decode("utf-8"))
+        require(old["test_id"] == parent, "invalid parent record")
+    target = req["target_commit"]
+    require_commit(repo, target)
+    require(bool(trusted_tips), "no approved target tips")
+    for tip in trusted_tips:
+        require_commit(repo, tip)
+    require(any(git(repo, "merge-base", "--is-ancestor", target, tip, allowed=(0, 1)).returncode == 0
+                for tip in trusted_tips), "target outside approved history")
     return req

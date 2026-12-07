@@ -47,6 +47,9 @@ class RequestTests(unittest.TestCase):
         r=valid()
         r.pop("schemas")
         r["checks"]=["ruff"]
+        r["level"]="L1"
+        r["profile"]="CUSTOM"
+        r["environments"]=["ubuntu-26.04"]
         r["acceptance"]={}
         self.assertEqual(parse_request(json.dumps(r)),r)
 
