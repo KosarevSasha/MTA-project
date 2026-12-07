@@ -1,4 +1,4 @@
-name: MTR DEV-02 self-tests
+name: MTR cross-platform self-tests
 on:
   push:
     branches:
@@ -11,14 +11,19 @@ permissions:
   contents: read
 jobs:
   self-test:
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Run validator unit tests
+        shell: bash
         run: |
           git rev-parse HEAD
-          python3 --version
-          python3 -m unittest discover -s engineering/tests -v
+          python --version
+          python -m unittest discover -s engineering/tests -v
