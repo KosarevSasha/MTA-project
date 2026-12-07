@@ -1,0 +1,199 @@
+"""Trusted workflow entry points. Run from the runner checkout."""
+import hashlib
+import io
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import time
+import urllib.request
+import urllib.error
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from engineering.test_runner.request_manager import register_request, RequestRejected
+from engineering.test_runner.test_planner import build_plan
+from engineering.test_runner.environment_manager import prepare
+from engineering.test_runner.test_executor import Deadline, execute
+from engineering.test_runner.result_collector import collect
+from engineering.test_runner.result_validator import validate
+from engineering.test_runner.report_manager import aggregate, save_report, plan_digest, canonical_bytes
+
+# Initial calibration allowlist: exact reviewed pilot target only. Expand by a reviewed
+# runner commit, never by arbitrary request parameters.
+TRUSTED_TARGETS = ("78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",)
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def run_identity():
+    return int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
+
+
+def load_plan():
+    return json.loads(os.environ["MTR_PLAN"])
+
+
+def write_json(path, obj):
+    with path.open("xb") as f:
+        f.write(canonical_bytes(obj))
+
+
+def planning():
+    req = register_request(Path.cwd(), os.environ["MTR_BEFORE"],
+                           os.environ["GITHUB_SHA"], TRUSTED_TARGETS)
+    if req["target_commit"] not in TRUSTED_TARGETS:
+        raise RequestRejected("target not explicitly approved for initial calibration")
+    plan = build_plan(req, os.environ["GITHUB_SHA"])
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+        for key, value in (("plan",plan), ("matrix",{"include":plan["jobs"]}),
+                           ("parallel",plan["max_parallel_jobs"])):
+            f.write(key+"="+json.dumps(value,separators=(",",":"),ensure_ascii=True)+"\n")
+    print("MTR plan",plan["test_id"],plan_digest(plan),flush=True)
+
+
+def job_identity(plan, job):
+    run, attempt = run_identity()
+    return dict(result_version=1,test_id=plan["test_id"],job_id=job["job_id"],
+                runner_commit=plan["runner_commit"],target_commit=plan["target_commit"],
+                plan_sha256=plan_digest(plan),run_id=run,run_attempt=attempt,
+                os=job["os"],http_schema=job["http_schema"])
+
+
+def worker():
+    plan=load_plan()
+    job=json.loads(os.environ["MTR_JOB"])
+    if job not in plan["jobs"]:
+        raise ValueError("job outside plan")
+    runner=Path.cwd().resolve()
+    target=runner.parent/"target"
+    results=runner.parent/"results"
+    evidence=runner.parent/"evidence"
+    evidence.mkdir()
+    r=job_identity(plan,job)
+    r["started_at"]=utc()
+    started=time.monotonic()
+    try:
+        deadline=Deadline(job["timeout_minutes"]*60)
+        uv=shutil.which("uv")
+        if not uv:
+            raise RuntimeError("uv missing")
+        env, actual, stages=prepare(job,plan["target_commit"],plan["runner_commit"],
+                                    runner,target,results,uv,deadline)
+        r["environment"]=actual
+        r["setup"]=stages
+        raw=execute(job,Path(uv).resolve(),target,results,env,deadline)
+        facts=collect(job,raw,results)
+        r["facts"]=facts
+        r["validation"]=validate(job,facts,results)
+        r["status"]=r["validation"]["status"]
+        if r["status"]=="ERROR":
+            r["reason"]="validation or execution incomplete"
+    except Exception as exc:
+        r.update(status="ERROR",reason=f"{type(exc).__name__}: {exc}")
+    r["finished_at"]=utc()
+    r["duration_seconds"]=round(time.monotonic()-started,6)
+    if results.is_dir():
+        for p in results.iterdir():
+            if p.is_file() and not p.is_symlink() and (p.suffix==".log" or p.name in ("setup.json","pytest.xml")):
+                shutil.copyfile(p,evidence/p.name)
+    write_json(evidence/"result.json",r)
+    print("MTR job",job["job_id"],r["status"],flush=True)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def api(path, *, download=False):
+    url=os.environ["GITHUB_API_URL"]+"/repos/"+os.environ["GITHUB_REPOSITORY"]+path
+    req=urllib.request.Request(url,headers={"Authorization":"Bearer "+os.environ["MTR_READ_TOKEN"],
+            "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"})
+    opener=urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(req,timeout=60) as response:
+            if download:
+                return response.read(64*1024*1024+1)
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        if not download or exc.code not in (301,302,303,307,308):
+            raise
+        location=exc.headers["Location"]
+        if not location or not location.startswith("https://"):
+            raise ValueError("invalid artifact redirect")
+        # No authorization header on signed storage URL.
+        with urllib.request.urlopen(location,timeout=60) as response:
+            return response.read(64*1024*1024+1)
+
+
+def verified_result(artifact, job):
+    raw=api(f'/actions/artifacts/{artifact["id"]}/zip',download=True)
+    digest=hashlib.sha256(raw).hexdigest()
+    if len(raw)>64*1024*1024 or artifact.get("digest")!="sha256:"+digest:
+        raise ValueError("artifact archive digest mismatch or size limit")
+    with tempfile.TemporaryDirectory() as d:
+        root=Path(d)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            seen=set()
+            total=0
+            for entry in z.infolist():
+                name=entry.filename
+                total+=entry.file_size
+                if (not name or "/" in name or "\\" in name or name in (".","..") or name in seen
+                    or entry.is_dir() or stat.S_ISLNK(entry.external_attr>>16) or total>64*1024*1024):
+                    raise ValueError("unsafe artifact member")
+                seen.add(name)
+                with (root/name).open("xb") as f:
+                    f.write(z.read(entry))
+        r=json.loads((root/"result.json").read_text(encoding="utf-8"))
+        if r.get("status") in ("PASSED","FAILED"):
+            facts=r["facts"]
+            check=validate(job,facts,root)
+            if check!=r["validation"] or check["status"]!=r["status"]:
+                raise ValueError("independent validation disagrees")
+        r["artifact"]={"id":artifact["id"],"sha256":digest,"verified":True}
+        return r
+
+
+def reporting():
+    plan=load_plan()
+    run,attempt=run_identity()
+    artifacts=api(f"/actions/runs/{run}/artifacts?per_page=100")
+    if artifacts["total_count"]>100:
+        raise ValueError("unexpected artifact count")
+    results=[]
+    for job in plan["jobs"]:
+        name=f'mtr-{run}-{attempt}-{job["job_id"]}'
+        matching=[a for a in artifacts["artifacts"] if a["name"]==name and not a["expired"]]
+        for a in matching:
+            try:
+                results.append(verified_result(a,job))
+            except Exception as exc:
+                r=job_identity(plan,job)
+                r.update(status="ERROR",reason=f"artifact verification: {type(exc).__name__}: {exc}")
+                results.append(r)
+    report=aggregate(plan,results,run,attempt,finished=True)
+    if os.environ.get("MTR_MATRIX_OUTCOME")!="success" and report["status"]=="PASSED":
+        report["status"]="ERROR"
+        report["issues"].append("matrix infrastructure did not succeed")
+    path,digest=save_report(report,Path.cwd().parent/"report")
+    print("MTR REPORT",report["status"],path.name,digest,flush=True)
+    return 0 if report["status"]=="PASSED" else 1
+
+
+if __name__=="__main__":
+    action=sys.argv[1]
+    if action=="plan":
+        planning()
+    elif action=="worker":
+        worker()
+    elif action=="report":
+        sys.exit(reporting())
+    else:
+        raise SystemExit("unknown action")
