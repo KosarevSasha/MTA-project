@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 def to_db_time(value):
     """Fixed-width UTC ISO 8601 text, so string order equals time order."""
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return format_calendar_time(value)
 
 
 def from_db_time(value):

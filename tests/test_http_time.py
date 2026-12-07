@@ -5,6 +5,7 @@ import json
 import urllib.parse
 import urllib.request
 
+import pytest
 from conftest import ADMIN_PASSWORD, new_id
 
 from mta_project.time_utils import normalize_calendar_time
@@ -223,3 +224,58 @@ def test_ht10_monitor_nullable_time(mta, db, server_url):
     assert errors["COOLING_FAIL"]["cleared_at"] is None
     if timed:
         assert all(row["occurred_at"] is None for row in errors.values())
+
+@pytest.mark.parametrize("when", [
+    "2026-01-01T08:00:00+00:60",
+    "2026-01-01T08:00:00-00:60",
+    "2026-01-01T08:00:00+24:00",
+    "2026-02-30T08:00:00Z",
+    "0001-01-01T00:00:00+01:00",
+])
+def test_e8_f03_invalid_new_time(mta, db, when):
+    before = tuple(_inventory(db, mta))
+    body, status, _ = mta.event("LOAD", {"product_id": "COLA", "quantity": 1}, created_at=when)
+    assert status in (400, 422)
+    assert _event(db, body["event_id"]) is None
+    assert tuple(_inventory(db, mta)) == before
+
+
+def test_e8_f02_early_sale_retry(stocked, db):
+    when = "0001-01-01T00:00:00.000000Z"
+    body = _accepted(stocked, "SALE", SALE, when, new_id())
+    _time(db, body, when)
+    assert _sale(db, body["event_id"])["sold_at"] == when
+    before = tuple(_inventory(db, stocked))
+    assert stocked.post(ROUTE, body) == (
+        200, {"status": "already_accepted", "event_id": body["event_id"]},
+    )
+    assert tuple(_inventory(db, stocked)) == before
+    assert _inventory(db, stocked)["quantity"] == 4
+
+
+def test_e8_f03_invalid_conflicting_time(mta, db):
+    body = _accepted(mta, "LOAD", {"product_id": "COLA", "quantity": 1})
+    before = tuple(_event(db, body["event_id"])), tuple(_inventory(db, mta))
+    status, _ = mta.post(ROUTE, {**body, "created_at": "2026-01-01T08:00:00+00:60"})
+    assert status in (400, 422)
+    assert before == (tuple(_event(db, body["event_id"])), tuple(_inventory(db, mta)))
+    assert db.execute(
+        "SELECT COUNT(*) FROM event_conflicts WHERE event_id=?", (body["event_id"],),
+    ).fetchone()[0] == 0
+
+
+def test_e8_f03_legacy_identical_retry_service(mta, db, monkeypatch):
+    # Exercise the legacy comparison branch even if Pydantic rejects the raw
+    # malformed offset at the HTTP boundary. No raw wire history is available.
+    from mta_project.models import DeviceEvent
+    from mta_project.services.events import process_event
+
+    body = _accepted(mta, "LOAD", {"product_id": "COLA", "quantity": 1},
+                     "2026-01-01T07:00:00Z")
+    monkeypatch.setenv("MTA_DB_PATH", str(db.execute("PRAGMA database_list").fetchone()[2]))
+    before = tuple(_event(db, body["event_id"])), tuple(_inventory(db, mta))
+    assert process_event(
+        DeviceEvent(**body), raw_created_at="2026-01-01T08:00:00+00:60",
+    ) == {"status": "already_accepted", "event_id": body["event_id"]}
+    assert before == (tuple(_event(db, body["event_id"])), tuple(_inventory(db, mta)))
+

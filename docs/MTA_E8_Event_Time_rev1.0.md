@@ -148,3 +148,21 @@ late delivery and Monitor nullable times. Tests exercise both schemas; HT10
 seeds v2 history only in disposable schema 8 for read compatibility, not v2
 HTTP ingestion. No runtime or migration changes. Expected 592 full cases per
 HTTP schema, DEV execution pending. TM42 acceptance pending; no PROD changes.
+
+## E8.7.1a — final audit remediation
+
+DEV at c68c053: HT01–HT10 passed on schemas 6/8 (2.49s/4.05s);
+Ruff/ty passed; full regressions 592 each (113.16s/111.87s, agreed
+run order, screenshots show totals). F02/F03 remediation approved 2026-12-07.
+F02: delegate legacy UTC formatting to fixed-width format_calendar_time.
+F03: retain raw v1 calendar text through API to Event Service; strict parse
+and equality with model instant required for new events and conflict handling.
+Existing identical canonical repeat retains legacy behavior after consistency
+checks, if accepted by the existing request model; no raw historical wire
+representation is available. Malformed nonidentical requests cannot write
+commercial data or conflict registry. Historical rows and migration scripts
+unchanged. Already malformed stored timestamps are not repaired; cross-platform
+historical canonical fingerprints and full v1/v2 compatibility remain review
+items. Direct trusted service calls without raw text retain their existing contract.
+13 new cases (8 HTTP/service, 5 formatter), expected 605 per full regression.
+DEV tests pending. No production authorization or changes.

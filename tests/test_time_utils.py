@@ -11,6 +11,7 @@ from mta_project.time_utils import (
     normalize_calendar_time,
     parse_calendar_time,
     server_received_at,
+    to_db_time,
 )
 
 
@@ -91,3 +92,8 @@ def test_e83_server_clock():
     after = datetime.now(UTC)
     assert before <= parse_calendar_time(value) <= after
     assert normalize_calendar_time(value) == value
+
+@pytest.mark.parametrize("year", [1, 999, 1000, 2026, 9999])
+def test_e8_f02_fixed_width_legacy_formatter(year):
+    value = datetime(year, 1, 1, tzinfo=UTC)
+    assert to_db_time(value) == f"{year:04d}-01-01T00:00:00.000000Z"

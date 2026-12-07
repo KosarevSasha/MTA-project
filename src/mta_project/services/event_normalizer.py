@@ -57,7 +57,7 @@ def validate_time_text(value):
         raise ValueError("Event time exceeds microsecond precision")
 
 
-def validate_wire_json(raw: bytes, *, heartbeat: bool = False):
+def validate_wire_json(raw: bytes, *, heartbeat: bool = False) -> str | None:
     document = json.loads(raw, object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant, parse_float=_checked_float)
     if not isinstance(document, dict):
@@ -68,7 +68,10 @@ def validate_wire_json(raw: bytes, *, heartbeat: bool = False):
     if document.keys() - allowed:
         raise ValueError("Unexpected envelope fields")
     if not heartbeat:
-        validate_time_text(document.get("created_at"))
+        value = document.get("created_at")
+        validate_time_text(value)
+        return value
+    return None
 
 
 def parse_json(raw: str | bytes):

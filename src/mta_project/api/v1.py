@@ -56,10 +56,10 @@ def receive_event(
 ):
     require_device_key(event.device_id, x_mta_key)
     try:
-        validate_wire_json(raw)
+        raw_created_at = validate_wire_json(raw)
     except (ValueError, TypeError, OverflowError, RecursionError) as error:
         raise bad_request(event.event_id, "Invalid or ambiguous event JSON") from error
-    return process_event(event)
+    return process_event(event, raw_created_at=raw_created_at)
 
 
 # --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---

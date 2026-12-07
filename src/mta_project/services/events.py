@@ -22,6 +22,7 @@ from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import (
     nonregressing_time,
     normalize_calendar_time,
+    parse_calendar_time,
     server_received_at,
     to_db_time,
 )
@@ -208,8 +209,16 @@ def apply_commercial_projection(
         raise ValueError(reason)
 
 
-def process_event(event: DeviceEvent):
+def process_event(event: DeviceEvent, *, raw_created_at: str | None = None):
     received_at = server_received_at()
+    # The legacy model may have already normalized a malformed offset. Preserve
+    # the old comparison path only for an identical, previously accepted event.
+    strict_time = True
+    if raw_created_at is not None:
+        try:
+            strict_time = parse_calendar_time(raw_created_at) == event.created_at
+        except (ValueError, TypeError, OverflowError):
+            strict_time = False
     try:
         validate_event(event)
     except ValueError as error:
@@ -240,6 +249,8 @@ def process_event(event: DeviceEvent):
                     logger.warning("Event comparison unavailable")
                     raise HTTPException(503, "Event cannot be acknowledged")
                 if incoming != original:
+                    if not strict_time:
+                        raise ValueError("Invalid event calendar time")
                     raise CommercialConflict(original, "EVENT_ID_CONFLICT", "Event ID conflict")
                 if event.event_type == "SALE":
                     _verify_sale_consistency(cur, original)
@@ -248,6 +259,8 @@ def process_event(event: DeviceEvent):
                     "event_id": event.event_id,
                 }
 
+            if not strict_time:
+                raise ValueError("Invalid event calendar time")
             validate_new_event_fields(event)
             validate_new_event_identifiers(cur, event)
             if event.event_type == "SALE":
