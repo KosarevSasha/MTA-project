@@ -1,0 +1,11 @@
+{
+  "reports": [
+    "ERROR",
+    "ERROR"
+  ],
+  "run_attempt": 1,
+  "run_id": 47805824841,
+  "runner_commit": "b13f34c1b63b5ed57fd98be6cc9c39c047827b80",
+  "status": "PASSED",
+  "test_id": "MTR-INT-020"
+}

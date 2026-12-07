@@ -1,0 +1,46 @@
+{
+  "calibration_status": "PASSED",
+  "members": [
+    {
+      "archive_path": "engineering/reports/MTR-INT-020-calibration-47805824841-calibration.json",
+      "artifact_id": 16054250549,
+      "name": "calibration.json",
+      "sha256": "bc6bf341c0a4a533cf85d0bd179ce5b333e0a95c8868241c9d2d5d2be2cc560f",
+      "size_bytes": 206,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-020-calibration-47805824841-ubuntu-26.04.json",
+      "artifact_id": 16054250549,
+      "name": "ubuntu-26.04.json",
+      "sha256": "548f85f325f6694bb94154d88ec21d4e4648469839cbe2e2eb6121f07f54765e",
+      "size_bytes": 6030,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-020-calibration-47805824841-windows-2025.json",
+      "artifact_id": 16054250549,
+      "name": "windows-2025.json",
+      "sha256": "73daa082ed53c0eb95feb13259ad136a0630dfe56519a28fc91cdfa5b2c01169",
+      "size_bytes": 6021,
+      "verified": true
+    }
+  ],
+  "passport": {
+    "artifact_id": 16054250549,
+    "artifact_type": "REPORT",
+    "created_at": "2026-12-07T11:01:41Z",
+    "expires_at": "2027-01-06T11:01:40Z",
+    "file_name": "int020-report-47805824841-1.zip",
+    "job_id": null,
+    "run_attempt": 1,
+    "run_id": 47805824841,
+    "sha256": "aa979ece27cfce1f21e0647aaac9c3461d99fbee99946cefd859febcf990e151",
+    "size_bytes": 3226,
+    "test_id": "MTR-INT-020",
+    "url": "https://api.github.com/repos/KosarevSasha/MTA-project/actions/artifacts/16054250549/zip",
+    "verified": true
+  },
+  "registry_version": 1,
+  "source": "verified calibration bundle; member hashes computed on export"
+}

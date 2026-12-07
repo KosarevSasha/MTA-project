@@ -1,0 +1,62 @@
+{
+  "calibration_status": "PASSED",
+  "members": [
+    {
+      "archive_path": "engineering/reports/MTR-INT-021-calibration-47806948846-calibration.json",
+      "artifact_id": 16053741635,
+      "name": "calibration.json",
+      "sha256": "551e695c2045487564717f8936d0f20b34af42269158c5afb78a89ab032ab77c",
+      "size_bytes": 239,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-021-calibration-47806948846-full.json",
+      "artifact_id": 16053741635,
+      "name": "full.json",
+      "sha256": "663824f1d8fd14a540d93e7fdb13c380df4bb41b1e035b5fe701d39b24366ad4",
+      "size_bytes": 41319,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-021-calibration-47806948846-missing.json",
+      "artifact_id": 16053741635,
+      "name": "missing.json",
+      "sha256": "20170880d92a025b628c70bd9a9ba8814ba67162db8e13808b12c16ce5112c85",
+      "size_bytes": 33858,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-021-calibration-47806948846-original-int019.json",
+      "artifact_id": 16053741635,
+      "name": "original-int019.json",
+      "sha256": "663824f1d8fd14a540d93e7fdb13c380df4bb41b1e035b5fe701d39b24366ad4",
+      "size_bytes": 41319,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-021-calibration-47806948846-unavailable.json",
+      "artifact_id": 16053741635,
+      "name": "unavailable.json",
+      "sha256": "3d8c0bcd611f3b412f364b45645dc075a2e2795a2f22ec306851afb7d97d9e6a",
+      "size_bytes": 33711,
+      "verified": true
+    }
+  ],
+  "passport": {
+    "artifact_id": 16053741635,
+    "artifact_type": "REPORT",
+    "created_at": "2026-12-07T11:07:56Z",
+    "expires_at": "2027-01-06T11:07:55Z",
+    "file_name": "int021-report-47806948846-1.zip",
+    "job_id": null,
+    "run_attempt": 1,
+    "run_id": 47806948846,
+    "sha256": "d1d60d1af3d7aa90e679a86a6983b05a3d9b9aef59b8c1ed5ddebed1741aee6f",
+    "size_bytes": 14531,
+    "test_id": "MTR-INT-021",
+    "url": "https://api.github.com/repos/KosarevSasha/MTA-project/actions/artifacts/16053741635/zip",
+    "verified": true
+  },
+  "registry_version": 1,
+  "source": "verified calibration bundle; member hashes computed on export"
+}

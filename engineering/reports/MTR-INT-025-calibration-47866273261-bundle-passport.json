@@ -1,0 +1,110 @@
+{
+  "calibration_status": "PASSED",
+  "members": [
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-calibration.json",
+      "artifact_id": 16080656797,
+      "name": "calibration.json",
+      "sha256": "d85dd02d530f2975b06ec0f5dc601734ff10d5b9acf077bc030ddd003de68ad8",
+      "size_bytes": 181,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-changed-wheel.json",
+      "artifact_id": 16080656797,
+      "name": "changed-wheel.json",
+      "sha256": "8fe171ac1d4a8d798f0ad2ddcd07a8038b4396ed8fcaad3617373206a2a5907e",
+      "size_bytes": 70169,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-corrupt-zip.json",
+      "artifact_id": 16080656797,
+      "name": "corrupt-zip.json",
+      "sha256": "13f22ad9c7a1f04cd01b4f2cc3ce3f4d0dcc074a154db401977051d352351df4",
+      "size_bytes": 55758,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-expired.json",
+      "artifact_id": 16080656797,
+      "name": "expired.json",
+      "sha256": "4357458ef17b9b4f5cd70db3140a51c646bc37c2ba6b212385f5bd5d0d62fc48",
+      "size_bytes": 55698,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-full.json",
+      "artifact_id": 16080656797,
+      "name": "full.json",
+      "sha256": "470126e2c2f8258c73c0db4cee654c59c91b815a05e8c5efc9e8f3a7d5d3fa98",
+      "size_bytes": 69675,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-missing-manifest.json",
+      "artifact_id": 16080656797,
+      "name": "missing-manifest.json",
+      "sha256": "c9b6643cc7882fb0e127b06ec838e5f8574bb9c1d75c8afe94b34224656d07eb",
+      "size_bytes": 64336,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-missing-setup-log.json",
+      "artifact_id": 16080656797,
+      "name": "missing-setup-log.json",
+      "sha256": "e8a0f0f6d8f88ecda88f73b0f1c8a27d99efc8376812ddbae8e2b246a68155a1",
+      "size_bytes": 70033,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-missing-wheel.json",
+      "artifact_id": 16080656797,
+      "name": "missing-wheel.json",
+      "sha256": "5465fd91e3126d3bfd1d2437ad084118ec87a5f611cd7dab7c172aa81d7d38a0",
+      "size_bytes": 70037,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-missing.json",
+      "artifact_id": 16080656797,
+      "name": "missing.json",
+      "sha256": "e5fd7ce3bece3a9d21a2d89fd3b450d5fdbfb0dbc61776bb336adb11c25450c5",
+      "size_bytes": 55874,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-original-int024.json",
+      "artifact_id": 16080656797,
+      "name": "original-int024.json",
+      "sha256": "1437aa8489a353e052a91bf4865a2021e4e4ed16b24ab9432898ee879c213008",
+      "size_bytes": 70551,
+      "verified": true
+    },
+    {
+      "archive_path": "engineering/reports/MTR-INT-025-calibration-47866273261-passport-int024.json",
+      "artifact_id": 16080656797,
+      "name": "passport-int024.json",
+      "sha256": "22e13aabd3203bbed1e8ecab8cafcddfe3aeae4753510a0dd3834d21b9ba65b3",
+      "size_bytes": 1063,
+      "verified": true
+    }
+  ],
+  "passport": {
+    "artifact_id": 16080656797,
+    "artifact_type": "REPORT",
+    "created_at": "2026-12-07T16:25:42Z",
+    "expires_at": "2027-01-06T16:25:42Z",
+    "file_name": "int025-report-47866273261-1.zip",
+    "job_id": null,
+    "run_attempt": 1,
+    "run_id": 47866273261,
+    "sha256": "b1c942ca55d8ad2f98bca4842f058bc729a8c91a151f9481eed8f899946b2b97",
+    "size_bytes": 56471,
+    "test_id": "MTR-INT-025",
+    "url": "https://api.github.com/repos/KosarevSasha/MTA-project/actions/artifacts/16080656797/zip",
+    "verified": true
+  },
+  "registry_version": 1,
+  "source": "verified calibration bundle; member hashes computed on export"
+}

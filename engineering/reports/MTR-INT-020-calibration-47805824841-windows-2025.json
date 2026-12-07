@@ -1,0 +1,198 @@
+{
+  "finished": true,
+  "issues": [],
+  "jobs": [
+    {
+      "check_results": {
+        "pytest": {
+          "reason": "verified worker validation",
+          "status": "ERROR"
+        },
+        "ruff": {
+          "reason": "verified worker validation",
+          "status": "PASSED"
+        },
+        "ty": {
+          "reason": "verified worker validation",
+          "status": "FAILED"
+        },
+        "wheel_smoke": {
+          "reason": "verified worker validation",
+          "status": "NOT_RUN"
+        }
+      },
+      "http_schema": 6,
+      "issues": [],
+      "job_id": "MTR-INT-020-windows-2025",
+      "os": "windows-2025",
+      "records": [
+        {
+          "artifact": {
+            "id": 16053136908,
+            "sha256": "3f9439f6ccbc1859df725affea2234536cd476ca8ea12b3fa1c7703775106c20",
+            "verified": true
+          },
+          "check_results": {
+            "pytest": {
+              "reason": "verified worker validation",
+              "status": "ERROR"
+            },
+            "ruff": {
+              "reason": "verified worker validation",
+              "status": "PASSED"
+            },
+            "ty": {
+              "reason": "verified worker validation",
+              "status": "FAILED"
+            },
+            "wheel_smoke": {
+              "reason": "verified worker validation",
+              "status": "NOT_RUN"
+            }
+          },
+          "execution_started": true,
+          "facts": {
+            "checks": {
+              "pytest": {
+                "status": "ERROR",
+                "steps": [
+                  {
+                    "duration_seconds": 11.828,
+                    "exit_code": null,
+                    "log": "pytest-1.log",
+                    "reason": "timeout",
+                    "status": "ERROR",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "ruff": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.109,
+                    "exit_code": 0,
+                    "log": "ruff-1.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "ty": {
+                "status": "FAILED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.063,
+                    "exit_code": 1,
+                    "log": "ty-1.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "wheel_smoke": {
+                "reason": "deadline exhausted",
+                "status": "NOT_RUN",
+                "steps": []
+              }
+            },
+            "files": {
+              "pytest-1.log": {
+                "name": "pytest-1.log",
+                "sha256": "996b783b2b1e0ff47b1aa9902f599142ca05ac052734dc6e354672a2827f8e19",
+                "size_bytes": 21
+              },
+              "ruff-1.log": {
+                "name": "ruff-1.log",
+                "sha256": "b79ba06f150331ebd0efbeb95f4e62cb55c9511c3285b387dc41d2e586bdec94",
+                "size_bytes": 21
+              },
+              "ty-1.log": {
+                "name": "ty-1.log",
+                "sha256": "ee7c848307e1c3d8fbdf13056d26c34f0b97f3c1c89cd00bf4f5dc86400de60b",
+                "size_bytes": 23
+              }
+            },
+            "issues": [
+              "pytest.xml: missing or unsafe evidence: pytest.xml",
+              "pytest.xml: missing or unsafe evidence: pytest.xml"
+            ],
+            "pytest": null
+          },
+          "github_job": {
+            "completed_at": "2026-12-07T11:01:32Z",
+            "conclusion": "success",
+            "id": 146583366997,
+            "name": "MTR MTR-INT-020-windows-2025",
+            "started_at": "2026-12-07T11:01:05Z",
+            "status": "completed"
+          },
+          "http_schema": 6,
+          "job_id": "MTR-INT-020-windows-2025",
+          "os": "windows-2025",
+          "plan_sha256": "34a4f2a9d05d7f8f12c4b2a2f6c44b467fcf60ede5ebf06889b96f41316228bf",
+          "reason": "controlled fault injection",
+          "result_version": 1,
+          "run_attempt": 1,
+          "run_id": 47805824841,
+          "runner_commit": "b13f34c1b63b5ed57fd98be6cc9c39c047827b80",
+          "status": "ERROR",
+          "target_commit": null,
+          "test_id": "MTR-INT-020",
+          "validation": {
+            "checks": {
+              "pytest": "ERROR",
+              "ruff": "PASSED",
+              "ty": "FAILED",
+              "wheel_smoke": "NOT_RUN"
+            },
+            "issues": [
+              "pytest.xml: missing or unsafe evidence: pytest.xml",
+              "pytest.xml: missing or unsafe evidence: pytest.xml",
+              "pytest: command not completed"
+            ],
+            "pytest": null,
+            "status": "ERROR"
+          }
+        }
+      ],
+      "status": "ERROR"
+    }
+  ],
+  "plan": {
+    "jobs": [
+      {
+        "acceptance": {
+          "expected_tests": 605,
+          "max_errors": 0,
+          "max_failures": 0,
+          "max_skipped": 0
+        },
+        "checks": [
+          "ruff",
+          "ty",
+          "pytest",
+          "wheel_smoke"
+        ],
+        "http_schema": 6,
+        "job_id": "MTR-INT-020-windows-2025",
+        "os": "windows-2025"
+      }
+    ],
+    "plan_version": 1,
+    "runner_commit": "b13f34c1b63b5ed57fd98be6cc9c39c047827b80",
+    "target_commit": null,
+    "test_id": "MTR-INT-020"
+  },
+  "plan_sha256": "34a4f2a9d05d7f8f12c4b2a2f6c44b467fcf60ede5ebf06889b96f41316228bf",
+  "report_version": 1,
+  "run_attempt": 1,
+  "run_id": 47805824841,
+  "runner_commit": "b13f34c1b63b5ed57fd98be6cc9c39c047827b80",
+  "status": "ERROR",
+  "target_commit": null,
+  "test_id": "MTR-INT-020",
+  "unexpected_results": []
+}

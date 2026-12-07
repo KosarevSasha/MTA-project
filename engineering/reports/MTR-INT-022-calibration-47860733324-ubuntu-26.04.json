@@ -1,0 +1,543 @@
+{
+  "finished": true,
+  "issues": [],
+  "jobs": [
+    {
+      "check_results": {
+        "pytest": {
+          "reason": "verified worker validation",
+          "status": "ERROR"
+        },
+        "ruff": {
+          "reason": "verified worker validation",
+          "status": "FAILED"
+        },
+        "ty": {
+          "reason": "verified worker validation",
+          "status": "ERROR"
+        },
+        "wheel_smoke": {
+          "reason": "verified worker validation",
+          "status": "NOT_RUN"
+        }
+      },
+      "http_schema": 6,
+      "issues": [],
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "os": "ubuntu-26.04",
+      "records": [
+        {
+          "artifact": {
+            "id": 16079290070,
+            "sha256": "fdba56d7dc84642ddfb251eda7088bf5d9538781d6518a9d641594aebd39a565",
+            "verified": true
+          },
+          "check_results": {
+            "pytest": {
+              "reason": "verified worker validation",
+              "status": "ERROR"
+            },
+            "ruff": {
+              "reason": "verified worker validation",
+              "status": "FAILED"
+            },
+            "ty": {
+              "reason": "verified worker validation",
+              "status": "ERROR"
+            },
+            "wheel_smoke": {
+              "reason": "verified worker validation",
+              "status": "NOT_RUN"
+            }
+          },
+          "execution_started": true,
+          "facts": {
+            "checks": {
+              "pytest": {
+                "status": "ERROR",
+                "steps": [
+                  {
+                    "duration_seconds": 0.043747,
+                    "exit_code": 1,
+                    "log": "pytest-1.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  },
+                  {
+                    "duration_seconds": 0.043781,
+                    "exit_code": 0,
+                    "log": "pytest-2.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  },
+                  {
+                    "duration_seconds": 14.86872,
+                    "exit_code": null,
+                    "log": "pytest-3.log",
+                    "reason": "timeout",
+                    "status": "ERROR",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "ruff": {
+                "status": "FAILED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.027638,
+                    "exit_code": 1,
+                    "log": "ruff-1.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "ty": {
+                "status": "FAILED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.02789,
+                    "exit_code": 1,
+                    "log": "ty-1.log",
+                    "reason": null,
+                    "status": "COMPLETED",
+                    "tree_cleanup": "confirmed"
+                  }
+                ]
+              },
+              "wheel_smoke": {
+                "reason": "deadline exhausted",
+                "status": "NOT_RUN",
+                "steps": []
+              }
+            },
+            "files": {
+              "pytest-001.xml": {
+                "name": "pytest-001.xml",
+                "sha256": "fbc49cba3324d50464527b2a16c63ecd1e8c935e9618b4be2a013153a9f80ef1",
+                "size_bytes": 197
+              },
+              "pytest-002.xml": {
+                "name": "pytest-002.xml",
+                "sha256": "8b33b1bafbbd1242510ec145f2480f30dc84bcd79d0bde1cb1e23a534ebcc924",
+                "size_bytes": 109
+              },
+              "pytest-1.log": {
+                "name": "pytest-1.log",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0
+              },
+              "pytest-2.log": {
+                "name": "pytest-2.log",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0
+              },
+              "pytest-3.log": {
+                "name": "pytest-3.log",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0
+              },
+              "ruff-1.log": {
+                "name": "ruff-1.log",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0
+              },
+              "ty-1.log": {
+                "name": "ty-1.log",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size_bytes": 0
+              }
+            },
+            "issues": [
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml"
+            ],
+            "pytest": null,
+            "pytest_iterations": [
+              {
+                "cases": 2,
+                "errors": 0,
+                "failures": 2,
+                "passed": 0,
+                "skipped": 0,
+                "tests": 2
+              },
+              {
+                "cases": 2,
+                "errors": 0,
+                "failures": 0,
+                "passed": 2,
+                "skipped": 0,
+                "tests": 2
+              },
+              null
+            ]
+          },
+          "github_job": {
+            "completed_at": "2026-12-07T15:59:35Z",
+            "conclusion": "success",
+            "id": 146773826343,
+            "name": "MTR MTR-INT-022-ubuntu-26.04",
+            "started_at": "2026-12-07T15:59:11Z",
+            "status": "completed"
+          },
+          "http_schema": 6,
+          "job_id": "MTR-INT-022-ubuntu-26.04",
+          "os": "ubuntu-26.04",
+          "plan_sha256": "5b45204e27e77f0c1d9e29acc855162878469bfdac24ed3a060620cf4a1d84e1",
+          "reason": "independent validation disagrees",
+          "result_version": 1,
+          "run_attempt": 1,
+          "run_id": 47860733324,
+          "runner_commit": "d527b8ed9c54d7bc73f8a208b0b3eb5a1dc36f00",
+          "status": "ERROR",
+          "target_commit": null,
+          "test_id": "MTR-INT-022",
+          "validation": {
+            "checks": {
+              "pytest": "ERROR",
+              "ruff": "FAILED",
+              "ty": "ERROR",
+              "wheel_smoke": "NOT_RUN"
+            },
+            "issues": [
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+              "missing or unsafe evidence: pytest-002.xml",
+              "evidence changed: ty-1.log",
+              "ty: missing command log",
+              "pytest iteration 2: missing or damaged JUnit",
+              "pytest iteration 3: command not completed",
+              "pytest iteration 3: missing or damaged JUnit"
+            ],
+            "pytest": null,
+            "pytest_details": [
+              {
+                "cases": [
+                  {
+                    "case": 1,
+                    "classname": "calibration",
+                    "file": "pytest-001.xml",
+                    "name": "a",
+                    "outcome": "failure",
+                    "suite": 1
+                  },
+                  {
+                    "case": 2,
+                    "classname": "calibration",
+                    "file": "pytest-001.xml",
+                    "name": "b",
+                    "outcome": "failure",
+                    "suite": 1
+                  }
+                ],
+                "counts": {
+                  "cases": 2,
+                  "errors": 0,
+                  "failures": 2,
+                  "passed": 0,
+                  "skipped": 0,
+                  "tests": 2
+                },
+                "file": "pytest-001.xml",
+                "iteration": 1,
+                "reasons": [
+                  "failures exceeds limit: 2 > 0"
+                ],
+                "status": "FAILED"
+              },
+              {
+                "cases": [],
+                "counts": null,
+                "file": "pytest-002.xml",
+                "iteration": 2,
+                "reasons": [
+                  "missing or damaged JUnit"
+                ],
+                "status": "ERROR"
+              },
+              {
+                "cases": [],
+                "counts": null,
+                "file": "pytest-003.xml",
+                "iteration": 3,
+                "reasons": [
+                  "command not completed",
+                  "missing or damaged JUnit"
+                ],
+                "status": "ERROR"
+              }
+            ],
+            "status": "ERROR"
+          },
+          "verification_issues": [
+            "independent validation disagrees",
+            "environment passport: missing or invalid environment evidence"
+          ],
+          "worker_status": "ERROR",
+          "worker_validation": {
+            "checks": {
+              "pytest": "ERROR",
+              "ruff": "FAILED",
+              "ty": "FAILED",
+              "wheel_smoke": "NOT_RUN"
+            },
+            "issues": [
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+              "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+              "pytest iteration 3: command not completed",
+              "pytest iteration 3: missing or damaged JUnit"
+            ],
+            "pytest": null,
+            "pytest_details": [
+              {
+                "cases": [
+                  {
+                    "case": 1,
+                    "classname": "calibration",
+                    "file": "pytest-001.xml",
+                    "name": "a",
+                    "outcome": "failure",
+                    "suite": 1
+                  },
+                  {
+                    "case": 2,
+                    "classname": "calibration",
+                    "file": "pytest-001.xml",
+                    "name": "b",
+                    "outcome": "failure",
+                    "suite": 1
+                  }
+                ],
+                "counts": {
+                  "cases": 2,
+                  "errors": 0,
+                  "failures": 2,
+                  "passed": 0,
+                  "skipped": 0,
+                  "tests": 2
+                },
+                "file": "pytest-001.xml",
+                "iteration": 1,
+                "reasons": [
+                  "failures exceeds limit: 2 > 0"
+                ],
+                "status": "FAILED"
+              },
+              {
+                "cases": [],
+                "counts": {
+                  "cases": 2,
+                  "errors": 0,
+                  "failures": 0,
+                  "passed": 2,
+                  "skipped": 0,
+                  "tests": 2
+                },
+                "file": "pytest-002.xml",
+                "iteration": 2,
+                "reasons": [],
+                "status": "PASSED"
+              },
+              {
+                "cases": [],
+                "counts": null,
+                "file": "pytest-003.xml",
+                "iteration": 3,
+                "reasons": [
+                  "command not completed",
+                  "missing or damaged JUnit"
+                ],
+                "status": "ERROR"
+              }
+            ],
+            "status": "ERROR"
+          }
+        }
+      ],
+      "status": "ERROR"
+    }
+  ],
+  "plan": {
+    "jobs": [
+      {
+        "acceptance": {
+          "expected_tests": 2,
+          "max_errors": 0,
+          "max_failures": 0,
+          "max_skipped": 0
+        },
+        "checks": [
+          "ruff",
+          "ty",
+          "pytest",
+          "wheel_smoke"
+        ],
+        "http_schema": 6,
+        "job_id": "MTR-INT-022-ubuntu-26.04",
+        "os": "ubuntu-26.04",
+        "repetitions": 3,
+        "test_set": "CONCURRENT_CONFLICTS"
+      }
+    ],
+    "plan_version": 1,
+    "runner_commit": "d527b8ed9c54d7bc73f8a208b0b3eb5a1dc36f00",
+    "target_commit": null,
+    "test_id": "MTR-INT-022"
+  },
+  "plan_sha256": "5b45204e27e77f0c1d9e29acc855162878469bfdac24ed3a060620cf4a1d84e1",
+  "report_version": 1,
+  "run_attempt": 1,
+  "run_id": 47860733324,
+  "runner_commit": "d527b8ed9c54d7bc73f8a208b0b3eb5a1dc36f00",
+  "status": "ERROR",
+  "target_commit": null,
+  "test_id": "MTR-INT-022",
+  "unexpected_results": [],
+  "violations": [
+    {
+      "check": "ruff",
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified worker validation",
+      "status": "FAILED"
+    },
+    {
+      "check": "ty",
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified worker validation",
+      "status": "ERROR"
+    },
+    {
+      "check": "pytest",
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified worker validation",
+      "status": "ERROR"
+    },
+    {
+      "check": "wheel_smoke",
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified worker validation",
+      "status": "NOT_RUN"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "independent validation disagrees",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "environment passport: missing or invalid environment evidence",
+      "status": "ERROR"
+    },
+    {
+      "check": "pytest",
+      "iteration": 1,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "failures exceeds limit: 2 > 0",
+      "status": "FAILED"
+    },
+    {
+      "check": "pytest",
+      "iteration": 1,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified JUnit case outcome",
+      "status": "FAILED",
+      "testcase": {
+        "case": 1,
+        "classname": "calibration",
+        "file": "pytest-001.xml",
+        "name": "a",
+        "outcome": "failure",
+        "suite": 1
+      }
+    },
+    {
+      "check": "pytest",
+      "iteration": 1,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "verified JUnit case outcome",
+      "status": "FAILED",
+      "testcase": {
+        "case": 2,
+        "classname": "calibration",
+        "file": "pytest-001.xml",
+        "name": "b",
+        "outcome": "failure",
+        "suite": 1
+      }
+    },
+    {
+      "check": "pytest",
+      "iteration": 2,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "missing or damaged JUnit",
+      "status": "ERROR"
+    },
+    {
+      "check": "pytest",
+      "iteration": 3,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "command not completed; missing or damaged JUnit",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "pytest-003.xml: missing or unsafe evidence: pytest-003.xml",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "missing or unsafe evidence: pytest-002.xml",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "evidence changed: ty-1.log",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "ty: missing command log",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "pytest iteration 2: missing or damaged JUnit",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "pytest iteration 3: command not completed",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "pytest iteration 3: missing or damaged JUnit",
+      "status": "ERROR"
+    },
+    {
+      "check": null,
+      "job_id": "MTR-INT-022-ubuntu-26.04",
+      "reason": "independent validation disagrees",
+      "status": "ERROR"
+    }
+  ]
+}
