@@ -1,0 +1,46 @@
+name: CI-002 server baseline
+on:
+  push:
+    branches:
+      - engineering/ci-pilot
+    paths:
+      - '.github/workflows/ci-002.yml'
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3a812060f83014646a2c21204690c59fb4094c46
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install locked environment
+        run: |
+          git rev-parse HEAD
+          uv --version
+          uv python install 3.14
+          uv sync --locked --group dev --group test
+          uv run --no-sync python --version
+      - name: Ruff
+        run: uv run --no-sync ruff check .
+      - name: ty
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync ty check
+      - name: pytest schema 6
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest --http-schema=6 -q --junitxml=ci-results/pytest.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-002-pytest
+          path: ci-results/pytest.xml
+          if-no-files-found: warn
+          retention-days: 7
