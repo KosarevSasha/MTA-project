@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - engineering/ci-pilot
+    paths:
+      - '.github/workflows/ci-001.yml'
 permissions:
   contents: read
 jobs:

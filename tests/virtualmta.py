@@ -552,7 +552,7 @@ def key_reader():
             tty.setcbreak(sys.stdin.fileno())
         yield read_key
     finally:
-        if interactive:
+        if saved is not None:
             termios.tcsetattr(sys.stdin, termios.TCSADRAIN, saved)
 
 

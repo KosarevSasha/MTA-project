@@ -1,4 +1,4 @@
-name: CI-002 server baseline
+name: CI-002.1 server baseline
 on:
   push:
     branches:
@@ -16,17 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3a812060f83014646a2c21204690c59fb4094c46
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@v6
         with:
+          version: '0.13.13'
           enable-cache: false
       - name: Install locked environment
         run: |
           git rev-parse HEAD
           uv --version
-          uv python install 3.14
-          uv sync --locked --group dev --group test
+          uv python install 3.14.10
+          uv sync --locked --python 3.14.10 --group dev --group test
           uv run --no-sync python --version
       - name: Ruff
         run: uv run --no-sync ruff check .
@@ -36,11 +37,23 @@ jobs:
       - name: pytest schema 6
         if: ${{ !cancelled() }}
         run: uv run --no-sync pytest --http-schema=6 -q --junitxml=ci-results/pytest.xml
+      - name: Validate JUnit report
+        if: ${{ !cancelled() }}
+        run: |
+          uv run --no-sync python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("ci-results/pytest.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+          totals = {k: sum(int(s.get(k, 0)) for s in suites) for k in ("tests", "failures", "errors", "skipped")}
+          print("CI-002.1 JUnit:", totals)
+          assert totals == {"tests": 605, "failures": 0, "errors": 0, "skipped": 0}
+          assert len(root.findall(".//testcase")) == 605
+          PY
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ci-002-pytest
+          name: ci-002-1-pytest
           path: ci-results/pytest.xml
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
