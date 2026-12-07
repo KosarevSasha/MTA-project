@@ -1,0 +1,2 @@
+# FINAL-01.1
+Repeat external hard timeout J02 with corrected reconciliation; J01 normal full schema 6 checks; J03 real subprocess timeout using run_command, 2 s deadline versus 30 s sleep, writes ERROR evidence. J03 is a calibration probe, not the normal worker or a server test. Expected PASSED/ERROR/ERROR and overall ERROR. Separate calibration workflow; no arbitrary commands accepted by normal requests. Explicit operator cancellation and full-workflow recovery remain open.
