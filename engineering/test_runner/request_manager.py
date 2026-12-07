@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 from datetime import datetime
+from engineering.test_runner.profile_catalog import QUICK_TARGETS, CONCURRENCY_TARGETS
 
 
 class RequestRejected(ValueError):
@@ -57,7 +58,7 @@ def parse_request(raw):
     fields(req, ("request_version", "test_id", "created_at", "description",
                  "target_commit", "development_stage", "level", "profile",
                  "environments", "checks", "acceptance", "limits"),
-           ("parent_test_id", "schemas"))
+           ("parent_test_id", "schemas", "test_set", "repetitions"))
     require(type(req["request_version"]) is int and req["request_version"] == 1, "unsupported version")
     require(test_id(req["test_id"]), "invalid test_id")
     parent = req.get("parent_test_id")
@@ -115,6 +116,30 @@ def validate_profile(req):
         require(schemas == {6, 8} and "pytest" in checks, "L3 requires full regression")
     if level == "L4":
         require(os_set == both and schemas == {6, 8} and full <= checks, "L4 requires complete release matrix")
+    special = profile in ("QUICK","CONCURRENCY","MIGRATION")
+    if not special:
+        require("test_set" not in req and "repetitions" not in req, "selection only for special profiles")
+    if special:
+        require(level in ("L1","L2") and os_set == linux and len(schemas)==1,
+                "special profiles require L1/L2 and one Linux schema")
+        require("pytest" in checks, "special profiles require pytest")
+        require(isinstance(req.get("test_set"),str), "approved test_set required")
+        if profile == "QUICK":
+            require(level=="L1" and checks=={"ruff","ty","pytest"} and req["test_set"] in QUICK_TARGETS,
+                    "invalid QUICK profile")
+            require("repetitions" not in req, "QUICK does not repeat")
+        elif profile == "CONCURRENCY":
+            require(checks=={"pytest"} and req["test_set"] in CONCURRENCY_TARGETS,
+                    "invalid CONCURRENCY profile")
+            require(positive(req.get("repetitions"),100), "repetitions must be 1..100")
+            require("expected_tests" in req["acceptance"], "CONCURRENCY requires EXACT per iteration")
+            expected = 2 if req["test_set"]=="CONCURRENT_CONFLICTS" else 3
+            require(req["acceptance"]["expected_tests"]==expected, "incorrect per-iteration test count")
+        else:
+            require(level=="L2" and checks=={"pytest","wheel_smoke"} and req["test_set"]=="MIGRATION_SUITE",
+                    "invalid MIGRATION profile")
+            require("repetitions" not in req, "MIGRATION does not repeat")
+        return
     if profile == "STANDARD":
         require(os_set == linux and len(schemas) == 1 and {"ruff", "ty", "pytest"} <= checks,
                 "invalid STANDARD profile")

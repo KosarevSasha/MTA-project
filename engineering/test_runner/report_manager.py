@@ -100,8 +100,8 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                             if (total <= 0 or counts["cases"] != total or
                                 counts["passed"] + sum(counts[k] for k in ("failures","errors","skipped")) != total or
                                 any(counts[k] > acc["max_"+k] for k in ("failures","errors","skipped")) or
-                                ("expected_tests" in acc and total != acc["expected_tests"]) or
-                                ("min_tests" in acc and total < acc["min_tests"])):
+                                ("expected_tests" in acc and total != acc["expected_tests"] * job.get("repetitions",1)) or
+                                ("min_tests" in acc and total < acc["min_tests"] * job.get("repetitions",1))):
                                 problems.append("pytest counters violate plan")
                 artifact = r.get("artifact")
                 if (not isinstance(artifact, dict) or not positive_int(artifact.get("id")) or

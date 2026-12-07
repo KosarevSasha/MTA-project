@@ -3,6 +3,7 @@ import hashlib
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from engineering.test_runner.profile_catalog import xml_names
 
 
 class EvidenceError(ValueError):
@@ -30,8 +31,8 @@ def fingerprint(root, name):
     return {"name": name, "size_bytes": size, "sha256": digest.hexdigest()}
 
 
-def junit(root):
-    path = evidence_path(root, "pytest.xml")
+def junit(root, name="pytest.xml"):
+    path = evidence_path(root, name)
     with path.open("rb") as stream:
         raw = stream.read(16 * 1024 * 1024 + 1)
     if len(raw) > 16 * 1024 * 1024 or b"\x00" in raw or re.search(br"<!\s*(DOCTYPE|ENTITY)", raw, re.I):
@@ -90,9 +91,16 @@ def collect(job, execution, root):
             if step.get("log") is not None:
                 add(step["log"])
     if "pytest" in job["checks"] and execution.get("pytest", {}).get("status") != "NOT_RUN":
-        add("pytest.xml")
-        try:
-            facts["pytest"] = junit(root)
-        except (EvidenceError, OSError) as exc:
-            facts["issues"].append(f"pytest.xml: {exc}")
+        names = xml_names(job)
+        iterations=[]
+        for name in names:
+            add(name)
+            try:
+                iterations.append(junit(root,name))
+            except (EvidenceError, OSError) as exc:
+                facts["issues"].append(f"{name}: {exc}")
+        if len(iterations)==len(names):
+            facts["pytest"]={k:sum(r[k] for r in iterations) for k in iterations[0]}
+        if len(names)>1:
+            facts["pytest_iterations"]=iterations
     return facts

@@ -32,6 +32,9 @@ def build_plan(request, runner_commit):
                 "acceptance": copy.deepcopy(req["acceptance"]),
                 "timeout_minutes": req["limits"]["timeout_minutes"],
             })
+            if "test_set" in req:
+                jobs[-1]["test_set"] = req["test_set"]
+                jobs[-1]["repetitions"] = req.get("repetitions",1)
     require(1 <= len(jobs) <= 4, "invalid matrix")
     return {
         "plan_version": 1,

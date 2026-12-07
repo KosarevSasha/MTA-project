@@ -3,6 +3,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from engineering.test_runner.profile_catalog import selection, xml_names
 
 
 class Deadline:
@@ -61,13 +62,14 @@ def commands(job, uv, results):
         raise ValueError("unknown or duplicate check")
     if "pytest" in checks and (type(job["http_schema"]) is not int or job["http_schema"] not in (6, 8)):
         raise ValueError("invalid HTTP schema")
+    targets, count = selection(job)
     uv = str(uv)
     base = [uv, "run", "--no-sync"]
     catalog = {
         "ruff": [base + ["ruff", "check", "."]],
         "ty": [base + ["ty", "check"]],
         "pytest": [base + ["pytest", f'--http-schema={job["http_schema"]}', "-q",
-                           f"--junitxml={results / 'pytest.xml'}"]],
+                           f"--junitxml={results / name}", *targets] for name in xml_names(job)],
         "wheel_smoke": [[uv, "build", "--wheel", "--out-dir", str(results / "wheel")]],
     }
     return [(c, catalog[c]) for c in allowed if c in checks]
@@ -81,8 +83,12 @@ def execute(job, uv, target, results, env, deadline, invoke=run_command):
             continue
         records = []
         for i, argv in enumerate(steps):
+            if deadline.remaining() <= 0:
+                break
             records.append(invoke(argv, target, env, results / f"{check}-{i+1}.log", deadline))
-        status = classify(check, records[-1])
+        statuses = [classify(check,r) for r in records]
+        status = ("ERROR" if len(records)!=len(steps) or "ERROR" in statuses
+                  else "FAILED" if "FAILED" in statuses else "PASSED")
         if check == "wheel_smoke":
             if status != "PASSED":
                 status = "ERROR"  # build failed; smoke not executed

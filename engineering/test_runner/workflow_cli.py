@@ -122,7 +122,7 @@ def worker():
     r["duration_seconds"]=round(time.monotonic()-started,6)
     if results.is_dir():
         for p in results.iterdir():
-            if p.is_file() and not p.is_symlink() and (p.suffix==".log" or p.name in ("setup.json","pytest.xml")):
+            if p.is_file() and not p.is_symlink() and (p.suffix==".log" or p.name == "setup.json" or (p.name.startswith("pytest") and p.suffix==".xml")):
                 shutil.copyfile(p,evidence/p.name)
     write_json(evidence/"result.json",r)
     print("MTR job",job["job_id"],r["status"],flush=True)

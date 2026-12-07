@@ -1,5 +1,6 @@
 """Independent acceptance checks for DEV-04 command evidence."""
 from engineering.test_runner.result_collector import fingerprint, junit, EvidenceError
+from engineering.test_runner.profile_catalog import xml_names
 
 
 def validate(job, facts, root):
@@ -21,6 +22,8 @@ def validate(job, facts, root):
             outcomes[check] = "NOT_RUN"
             continue
         required = [f"{check}-1.log"]
+        if check == "pytest":
+            required = [f"pytest-{i+1}.log" for i in range(len(xml_names(job)))]
         if check == "wheel_smoke":
             required.append("wheel-smoke.log")
         if len(steps) != len(required):
@@ -36,17 +39,26 @@ def validate(job, facts, root):
             code = steps[-1]["exit_code"]
             if check == "pytest":
                 try:
-                    counts = junit(root)
-                    if counts != facts["pytest"] or "pytest.xml" not in facts["files"]:
+                    names=xml_names(job)
+                    iterations=[junit(root,name) for name in names]
+                    totals={k:sum(r[k] for r in iterations) for k in iterations[0]}
+                    if totals!=facts["pytest"] or any(name not in facts["files"] for name in names):
                         raise EvidenceError("missing or inconsistent collected JUnit")
-                    acc = job["acceptance"]
-                    count_ok = (counts["tests"] == acc["expected_tests"] if "expected_tests" in acc
-                                else counts["tests"] >= acc["min_tests"])
-                    limits_ok = all(counts[k] <= acc["max_"+k] for k in ("failures","errors","skipped"))
-                    if code not in (0, 1) or (code == 0 and (counts["failures"] or counts["errors"])) or (code == 1 and not (counts["failures"] or counts["errors"])):
-                        issues.append("pytest exit code inconsistent or infrastructure error")
-                    else:
-                        status = "PASSED" if code == 0 and count_ok and limits_ok and counts["tests"] > 0 else "FAILED"
+                    if len(names)>1 and iterations!=facts.get("pytest_iterations"):
+                        raise EvidenceError("iteration counters disagree")
+                    acc=job["acceptance"]
+                    outcomes=[]
+                    for counts,step in zip(iterations,steps):
+                        exit_code=step["exit_code"]
+                        count_ok=(counts["tests"]==acc["expected_tests"] if "expected_tests" in acc
+                                  else counts["tests"]>=acc["min_tests"])
+                        limits_ok=all(counts[k]<=acc["max_"+k] for k in ("failures","errors","skipped"))
+                        if exit_code not in (0,1) or (exit_code==0 and (counts["failures"] or counts["errors"])) or (exit_code==1 and not (counts["failures"] or counts["errors"])):
+                            issues.append("pytest exit code inconsistent or infrastructure error")
+                            outcomes.append("ERROR")
+                        else:
+                            outcomes.append("PASSED" if exit_code==0 and count_ok and limits_ok and counts["tests"]>0 else "FAILED")
+                    status="ERROR" if "ERROR" in outcomes else "FAILED" if "FAILED" in outcomes else "PASSED"
                 except (EvidenceError, OSError) as exc:
                     issues.append(str(exc))
             elif code in (0, 1):
