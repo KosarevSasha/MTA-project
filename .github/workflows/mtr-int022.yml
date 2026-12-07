@@ -1,0 +1,55 @@
+name: MTR-INT-022 violation preservation calibration
+on:
+  push:
+    branches:
+      - engineering/test-runner
+    paths:
+      - 'engineering/calibration/int022.py'
+      - 'engineering/calibration/int022_report.py'
+      - '.github/workflows/mtr-int022.yml'
+permissions:
+  contents: read
+jobs:
+  calibrate:
+    name: MTR MTR-INT-022-${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python -m engineering.calibration.int022
+        env:
+          MTR_OS: ${{ matrix.os }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mtr-${{ github.run_id }}-${{ github.run_attempt }}-MTR-INT-022-${{ matrix.os }}
+          path: int022-evidence/
+          if-no-files-found: error
+          retention-days: 30
+  verify:
+    needs: calibrate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m engineering.calibration.int022_report
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: int022-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: int022-report/
+          if-no-files-found: error
+          retention-days: 30
