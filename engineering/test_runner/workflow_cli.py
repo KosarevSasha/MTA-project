@@ -21,6 +21,7 @@ from engineering.test_runner.test_executor import Deadline, execute
 from engineering.test_runner.result_collector import collect
 from engineering.test_runner.result_validator import validate
 from engineering.test_runner.report_manager import aggregate, save_report, plan_digest, canonical_bytes
+from engineering.test_runner.job_reconciliation import reconcile
 
 # Initial calibration allowlist: exact reviewed pilot target only. Expand by a reviewed
 # runner commit, never by arbitrary request parameters.
@@ -185,21 +186,33 @@ def verified_result(artifact, job):
 def reporting():
     plan=load_plan()
     run,attempt=run_identity()
-    artifacts=api(f"/actions/runs/{run}/artifacts?per_page=100")
-    if artifacts["total_count"]>100:
-        raise ValueError("unexpected artifact count")
+    try:
+        artifacts=api(f"/actions/runs/{run}/artifacts?per_page=100")
+        metadata=api(f"/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")
+        if artifacts["total_count"]>100 or metadata["total_count"]>100:
+            raise ValueError("unexpected artifact or job count")
+        github_jobs=metadata["jobs"]
+        collection_error=None
+    except Exception as exc:
+        artifacts={"artifacts":[]}
+        github_jobs=[]
+        collection_error=f"GitHub metadata unavailable: {type(exc).__name__}: {exc}"
     results=[]
     for job in plan["jobs"]:
         name=f'mtr-{run}-{attempt}-{job["job_id"]}'
         matching=[a for a in artifacts["artifacts"] if a["name"]==name and not a["expired"]]
+        records=[]
         for a in matching:
             try:
-                results.append(verified_result(a,job))
+                records.append(verified_result(a,job))
             except Exception as exc:
                 r=job_identity(plan,job)
                 r.update(status="ERROR",reason=f"artifact verification: {type(exc).__name__}: {exc}")
-                results.append(r)
+                records.append(r)
+        results.extend(reconcile(job_identity(plan,job),job,records,github_jobs))
     report=aggregate(plan,results,run,attempt,finished=True)
+    if collection_error:
+        report["issues"].append(collection_error)
     if os.environ.get("MTR_MATRIX_OUTCOME")!="success" and report["status"]=="PASSED":
         report["status"]="ERROR"
         report["issues"].append("matrix infrastructure did not succeed")
