@@ -15,10 +15,10 @@ class ReconciliationTests(unittest.TestCase):
     def test_missing(self):
         self.assertEqual(self.run_case("success",[])["status"],"ERROR")
     def test_cancelled(self):
-        self.assertEqual(self.run_case("cancelled",[])["status"],"CANCELLED")
+        self.assertEqual(self.run_case("cancelled",[])["status"],"ERROR")
     def test_cancelled_after_pass(self):
         r=self.run_case("cancelled",[self.good])
-        self.assertEqual(r["status"],"CANCELLED")
+        self.assertEqual(r["status"],"ERROR")
         self.assertEqual(r["prior_records"],[self.good])
     def test_cancelled_after_failure(self):
         self.assertEqual(self.run_case("cancelled",[{**self.good,"status":"FAILED"}])["status"],"FAILED")

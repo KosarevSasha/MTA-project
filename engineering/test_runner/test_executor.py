@@ -6,6 +6,13 @@ from pathlib import Path
 from engineering.test_runner.profile_catalog import selection, xml_names
 
 
+def execution_budget(minutes):
+    if type(minutes) is not int or not 1 <= minutes <= 20:
+        raise ValueError("invalid job timeout")
+    total = minutes * 60
+    return total - min(120, total // 3)
+
+
 class Deadline:
     def __init__(self, seconds):
         if not 0 < seconds <= 1200:

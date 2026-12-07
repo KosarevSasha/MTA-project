@@ -27,5 +27,6 @@ def reconcile(identity, job, records, github_jobs):
     if conclusion == "cancelled":
         if records and records[0].get("status") in ("ERROR","FAILED"):
             return [{**records[0], "github_job":meta}]
-        return terminal("CANCELLED", "GitHub job cancelled")
+        # GitHub also returns cancelled for hard job timeouts. Never infer intent.
+        return terminal("ERROR", "GitHub job cancelled; cause unconfirmed (timeout or cancellation)")
     return terminal("ERROR", f"GitHub job conclusion: {conclusion}")

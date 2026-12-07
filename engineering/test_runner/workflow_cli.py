@@ -17,7 +17,7 @@ from pathlib import Path
 from engineering.test_runner.request_manager import register_request, RequestRejected, RegistrationError
 from engineering.test_runner.test_planner import build_plan
 from engineering.test_runner.environment_manager import prepare
-from engineering.test_runner.test_executor import Deadline, execute
+from engineering.test_runner.test_executor import Deadline, execute, execution_budget
 from engineering.test_runner.result_collector import collect
 from engineering.test_runner.result_validator import validate
 from engineering.test_runner.report_manager import aggregate, save_report, plan_digest, canonical_bytes
@@ -101,7 +101,7 @@ def worker():
     r["started_at"]=utc()
     started=time.monotonic()
     try:
-        deadline=Deadline(job["timeout_minutes"]*60)
+        deadline=Deadline(execution_budget(job["timeout_minutes"]))
         uv=shutil.which("uv")
         if not uv:
             raise RuntimeError("uv missing")
@@ -116,8 +116,15 @@ def worker():
         r["status"]=r["validation"]["status"]
         if r["status"]=="ERROR":
             r["reason"]="validation or execution incomplete"
+            if any(s.get("reason") in ("timeout","deadline exhausted") for c in raw.values() for s in c.get("steps",[])) or deadline.remaining()<=0:
+                r["reason"]="TIMEOUT: internal execution deadline"
     except Exception as exc:
         r.update(status="ERROR",reason=f"{type(exc).__name__}: {exc}")
+    if r["status"]=="ERROR" and results.is_dir() and (results/"setup.json").is_file():
+        stages=json.loads((results/"setup.json").read_text(encoding="utf-8"))
+        r["setup"]=stages
+        if any(s.get("reason") in ("timeout","deadline exhausted") for s in stages):
+            r["reason"]="TIMEOUT: internal setup deadline"
     r["finished_at"]=utc()
     r["duration_seconds"]=round(time.monotonic()-started,6)
     if results.is_dir():
