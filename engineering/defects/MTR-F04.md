@@ -1,0 +1,2 @@
+# MTR-F04 — INFRA/TEST, provisional
+INT-014 run 47789055569 completed failure before any job or artifact existed. Exact GitHub validation diagnostic unavailable through connector. Suspected temporary workflow configuration; not a server defect. Preserve original request. Retry INT-015 with simplified fixed concurrency group, no other normal requests during bounded calibration, cancellation control same group. Restore original workflow byte-for-byte immediately after original attempt terminates. Do not claim cause proven solely by successful retry.
