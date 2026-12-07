@@ -1,0 +1,2 @@
+# MTR-F05 — REG / COMPAT
+FINAL-05.1 run 47796932058: Linux 126/126, Windows 125/126. All three new process-tree tests passed on both OS. Windows missing executable yielded FAILED rather than ERROR because gated Python launcher converted unhandled OSError into exit 1. Candidate correction catches OSError inside launcher, logs its type, returns reserved infrastructure exit 125; actual command exit 1 remains unchanged. Existing negative test retained, no criteria relaxed. Pending cross-platform rerun and live server commands.

@@ -116,7 +116,16 @@ def windows_run(argv, cwd, env, stream, deadline):
         info=Extended()
         info.BasicLimitInformation.LimitFlags=0x2000  # KILL_ON_JOB_CLOSE
         check(setinfo(job,9,c.byref(info),c.sizeof(info)))
-        gate="import sys,subprocess; b=sys.stdin.buffer.read(1); sys.exit(subprocess.call(sys.argv[1:],stdin=subprocess.DEVNULL) if b==b'G' else 125)"
+        gate = """import sys, subprocess
+if sys.stdin.buffer.read(1) != b'G':
+    sys.exit(125)
+try:
+    code = subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL)
+except OSError as exc:
+    print("MTR launcher error: " + type(exc).__name__, file=sys.stderr, flush=True)
+    sys.exit(125)
+sys.exit(code)
+"""
         p=subprocess.Popen([sys.executable,"-I","-c",gate,*map(str,argv)],cwd=cwd,env=env,
                            stdout=stream,stderr=subprocess.STDOUT,stdin=subprocess.PIPE,shell=False)
         check(assign(job,int(p._handle)))
