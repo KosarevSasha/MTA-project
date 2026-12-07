@@ -138,7 +138,15 @@ def worker():
         for p in results.iterdir():
             if p.is_file() and not p.is_symlink() and (p.suffix==".log" or p.name in ("setup.json","environment.json") or (p.name.startswith("pytest") and p.suffix==".xml")):
                 shutil.copyfile(p,evidence/p.name)
+    if results.is_dir():
+        wheels=results/"wheel"
+        if wheels.is_dir() and not wheels.is_symlink():
+            for p in wheels.glob("*.whl"):
+                if p.is_file() and not p.is_symlink():
+                    shutil.copyfile(p,evidence/p.name)
     write_json(evidence/"result.json",r)
+    from engineering.test_runner.artifact_passport import inventory
+    write_json(evidence/"manifest.json",{"version":1,"files":inventory(evidence)})
     print("MTR job",job["job_id"],r["status"],flush=True)
 
 
@@ -168,7 +176,7 @@ def api(path, *, download=False):
             return response.read(64*1024*1024+1)
 
 
-def verified_result(artifact, job):
+def verified_result(artifact, job, *, require_passport=False):
     raw=api(f'/actions/artifacts/{artifact["id"]}/zip',download=True)
     digest=hashlib.sha256(raw).hexdigest()
     if len(raw)>64*1024*1024 or artifact.get("digest")!="sha256:"+digest:
@@ -188,6 +196,7 @@ def verified_result(artifact, job):
                 with (root/name).open("xb") as f:
                     f.write(z.read(entry))
         r=json.loads((root/"result.json").read_text(encoding="utf-8"))
+        original_status=r.get("status")
         if r.get("status") in ("PASSED","FAILED") or "validation" in r:
             facts=r["facts"]
             check=validate(job,facts,root)
@@ -213,6 +222,20 @@ def verified_result(artifact, job):
                 # A missing passport prevents job acceptance but does not erase
                 # verified individual command outcomes.
         r["artifact"]={"id":artifact["id"],"sha256":digest,"verified":True}
+        if require_passport or (root/"manifest.json").is_file():
+            from engineering.test_runner.artifact_passport import passport,verify_inventory
+            try:
+                p=passport(artifact,raw,r,"EXECUTION")
+                r["artifact_passport"]=p
+                manifest=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
+                members,issues=verify_inventory(root,manifest,artifact["id"],job,{**r,"status":original_status})
+                r["artifact_members"]=members
+            except (ValueError,OSError,KeyError,TypeError) as exc:
+                issues=["artifact passport: "+str(exc)]
+            if issues:
+                r["status"]="ERROR"
+                r.setdefault("reason","artifact passport verification failed")
+                r.setdefault("verification_issues",[]).extend(issues)
         return r
 
 
@@ -237,7 +260,7 @@ def reporting():
         records=[]
         for a in matching:
             try:
-                records.append(verified_result(a,job))
+                records.append(verified_result(a,job,require_passport=True))
             except Exception as exc:
                 r=job_identity(plan,job)
                 r.update(status="ERROR",reason=f"artifact verification: {type(exc).__name__}: {exc}")
@@ -246,6 +269,22 @@ def reporting():
     report=aggregate(plan,results,run,attempt,finished=True)
     if collection_error:
         report["issues"].append(collection_error)
+    try:
+        from engineering.test_runner.artifact_passport import passport
+        from engineering.test_runner.recovery import read_plan
+        candidates=[a for a in artifacts["artifacts"] if a["name"]==f"mtr-plan-{run}-{attempt}"]
+        if len(candidates)!=1: raise ValueError("missing or duplicate plan artifact")
+        a=candidates[0]
+        raw=api(f'/actions/artifacts/{a["id"]}/zip',download=True)
+        request=dict(run_id=run,run_attempt=attempt,runner_commit=plan["runner_commit"],plan_sha256=plan_digest(plan),cancellation=None)
+        if read_plan(request,a,raw)!=plan: raise ValueError("plan disagreement")
+        p=passport(a,raw,dict(test_id=plan["test_id"],run_id=run,run_attempt=attempt),"PLAN")
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            data=z.read("mtr-plan.json")
+        report["plan_artifact"]=dict(passport=p,members=[dict(name="mtr-plan.json",artifact_type="PLAN",artifact_id=a["id"],size_bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),verified=True)])
+    except (ValueError,OSError,KeyError,TypeError) as exc:
+        report["status"]="ERROR"
+        report["issues"].append("plan artifact: "+str(exc))
     if os.environ.get("MTR_MATRIX_OUTCOME")!="success" and report["status"]=="PASSED":
         report["status"]="ERROR"
         report["issues"].append("matrix infrastructure did not succeed")
