@@ -1,0 +1,90 @@
+name: MTR FINAL-01 hard timeout calibration
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-final-01.yml']
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 engineering/calibration/final_01_plan.py
+  execute:
+    needs: plan
+    name: MTR ${{ matrix.job_id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ fromJSON(needs.plan.outputs.plan).target_commit }}
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Controlled hard timeout
+        if: matrix.job_id == 'MTR-FINAL-01-J02'
+        run: python3 -c "import time; print('FINAL-01 deliberate timeout started', flush=True); time.sleep(180)"
+      - name: Execute normal sibling
+        if: matrix.job_id == 'MTR-FINAL-01-J01'
+        working-directory: runner
+        env:
+          MTR_PLAN: ${{ needs.plan.outputs.plan }}
+          MTR_JOB: ${{ toJSON(matrix) }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONUTF8: '1'
+        run: python3 -m engineering.test_runner.workflow_cli worker
+      - name: Upload sibling evidence
+        if: always() && matrix.job_id == 'MTR-FINAL-01-J01'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.job_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+  report:
+    needs: [plan, execute]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: runner
+          persist-credentials: false
+      - name: Production MTR report path (calibration only)
+        working-directory: runner
+        env:
+          MTR_PLAN: ${{ needs.plan.outputs.plan }}
+          MTR_MATRIX_OUTCOME: ${{ needs.execute.result }}
+          MTR_READ_TOKEN: ${{ github.token }}
+        run: python3 -m engineering.test_runner.workflow_cli report
+      - name: Upload final report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: report/
+          if-no-files-found: error
+          retention-days: 30
