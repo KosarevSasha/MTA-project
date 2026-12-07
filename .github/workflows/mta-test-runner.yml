@@ -54,6 +54,14 @@ jobs:
         with:
           version: '0.13.13'
           enable-cache: false
+      - name: Diagnose checkout normalization
+        if: runner.os == 'Windows'
+        run: |
+          git -C runner config --show-origin --get core.autocrlf || true
+          git -C runner status --porcelain
+          git -C runner ls-files --eol -- README.md
+          GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=NUL git -C runner status --porcelain
+          GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=NUL git -C runner -c core.autocrlf=true status --porcelain
       - name: Execute job
         working-directory: runner
         env:

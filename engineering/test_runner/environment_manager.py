@@ -58,7 +58,7 @@ def prepare(job, target_commit, runner_commit, runner, target, results, uv, dead
         for name, path, sha in (("runner", runner, runner_commit), ("target", target, target_commit)):
             if step(name+"-sha", ["git","rev-parse","HEAD"], path) != sha:
                 raise EnvironmentError(f"{name} SHA mismatch")
-            if step(name+"-clean", ["git","status","--porcelain","--untracked-files=all"], path):
+            if step(name+"-clean", ["git","-c","core.autocrlf="+("true" if expected=="Windows" else "false"),"status","--porcelain","--untracked-files=all"], path):
                 raise EnvironmentError(f"{name} checkout is dirty")
         if (target / ".env").exists() or (target / ".venv").exists():
             raise EnvironmentError("existing target environment")

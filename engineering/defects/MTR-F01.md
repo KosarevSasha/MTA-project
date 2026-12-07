@@ -1,0 +1,2 @@
+# MTR-F01 — COMPAT / INFRA
+INT-005 Windows both ERROR before server tests: runner checkout is dirty. Downloaded report archive and job evidence show mass tracked text modifications. Hypothesis: checkout uses Windows core.autocrlf, private Git environment disables system/global configuration. Candidate fix explicitly sets core.autocrlf for status, retains full tracked/untracked checks; diagnostic workflow logs compare settings. Pending L4 verification. CI-F02 targeted correction remains separate. No server changes.
