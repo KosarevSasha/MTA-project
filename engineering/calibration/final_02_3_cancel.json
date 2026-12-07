@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "original_run_id": 47789331080,
+  "original_attempt": 1,
+  "original_sha": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+  "job_ids": [
+    "MTR-INT-015-J02"
+  ],
+  "reason": "Authorized FINAL-02.3 controlled supersession after J01 PASSED and evidence artifact 16045619695 persisted"
+}
