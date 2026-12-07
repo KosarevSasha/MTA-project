@@ -72,10 +72,29 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(self.result()["status"],"ERROR")
 
     def test_not_run(self):
-        self.execution={"pytest":{"status":"NOT_RUN","steps":[]}}
+        # A known non-launch must match TestExecutor's terminal record.
+        (self.root/"pytest-1.log").unlink()
+        (self.root/"pytest.xml").unlink()
+        self.execution={"pytest":{"status":"NOT_RUN","reason":"deadline exhausted","steps":[]}}
         r=self.result()
         self.assertEqual(r["status"],"ERROR")
         self.assertEqual(r["checks"]["pytest"],"NOT_RUN")
+
+    def test_not_run_missing_reason(self):
+        (self.root/"pytest-1.log").unlink()
+        (self.root/"pytest.xml").unlink()
+        self.execution={"pytest":{"status":"NOT_RUN","steps":[]}}
+        r=self.result()
+        self.assertEqual(r["status"],"ERROR")
+        self.assertEqual(r["checks"]["pytest"],"ERROR")
+        self.assertIn("pytest: unconfirmed non-execution",r["issues"])
+
+    def test_not_run_contradictory_execution(self):
+        self.execution["pytest"].update(status="NOT_RUN",reason="deadline exhausted")
+        r=self.result()
+        self.assertEqual(r["status"],"ERROR")
+        self.assertEqual(r["checks"]["pytest"],"ERROR")
+        self.assertIn("pytest: unconfirmed non-execution",r["issues"])
 
     def test_modified_evidence(self):
         facts=collect(self.job,self.execution,self.root)
