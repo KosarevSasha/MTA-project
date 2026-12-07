@@ -3,6 +3,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from engineering.test_runner.process_tree import run_managed, CleanupError
 from engineering.test_runner.profile_catalog import selection, xml_names
 
 
@@ -34,11 +35,16 @@ def run_command(argv, cwd, env, log, deadline):
             return record
         with log.open("xb") as stream:
             try:
-                p = subprocess.run(argv, cwd=cwd, env=env, stdout=stream,
-                                   stderr=subprocess.STDOUT, timeout=remaining,
-                                   shell=False, check=False, stdin=subprocess.DEVNULL)
-                record["exit_code"] = p.returncode
-                record["status"] = "COMPLETED"
+                code, timed_out = run_managed(argv, cwd, env, stream, deadline)
+                record["tree_cleanup"] = "confirmed"
+                if timed_out:
+                    record["reason"] = "timeout"
+                else:
+                    record["exit_code"] = code
+                    record["status"] = "COMPLETED"
+            except CleanupError as exc:
+                record["tree_cleanup"] = "unconfirmed"
+                record["reason"] = str(exc)
             except subprocess.TimeoutExpired:
                 record["reason"] = "timeout"
             except OSError as exc:
