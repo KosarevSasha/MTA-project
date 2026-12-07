@@ -47,7 +47,7 @@ def validate(job, facts, root):
                     if len(names)>1 and iterations!=facts.get("pytest_iterations"):
                         raise EvidenceError("iteration counters disagree")
                     acc=job["acceptance"]
-                    outcomes=[]
+                    iteration_outcomes=[]
                     for counts,step in zip(iterations,steps):
                         exit_code=step["exit_code"]
                         count_ok=(counts["tests"]==acc["expected_tests"] if "expected_tests" in acc
@@ -55,10 +55,10 @@ def validate(job, facts, root):
                         limits_ok=all(counts[k]<=acc["max_"+k] for k in ("failures","errors","skipped"))
                         if exit_code not in (0,1) or (exit_code==0 and (counts["failures"] or counts["errors"])) or (exit_code==1 and not (counts["failures"] or counts["errors"])):
                             issues.append("pytest exit code inconsistent or infrastructure error")
-                            outcomes.append("ERROR")
+                            iteration_outcomes.append("ERROR")
                         else:
-                            outcomes.append("PASSED" if exit_code==0 and count_ok and limits_ok and counts["tests"]>0 else "FAILED")
-                    status="ERROR" if "ERROR" in outcomes else "FAILED" if "FAILED" in outcomes else "PASSED"
+                            iteration_outcomes.append("PASSED" if exit_code==0 and count_ok and limits_ok and counts["tests"]>0 else "FAILED")
+                    status="ERROR" if "ERROR" in iteration_outcomes else "FAILED" if "FAILED" in iteration_outcomes else "PASSED"
                 except (EvidenceError, OSError) as exc:
                     issues.append(str(exc))
             elif code in (0, 1):
