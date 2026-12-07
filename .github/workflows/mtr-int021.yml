@@ -1,0 +1,30 @@
+name: MTR-INT-021 recovery calibration
+on:
+  push:
+    branches:
+      - engineering/test-runner
+    paths:
+      - 'engineering/calibration/int021.py'
+      - '.github/workflows/mtr-int021.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover actual evidence with controlled omissions
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
+        run: python3 -m engineering.calibration.int021
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: int021-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: int021-report/
+          if-no-files-found: error
+          retention-days: 30
