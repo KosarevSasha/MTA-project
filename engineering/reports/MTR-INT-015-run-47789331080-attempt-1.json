@@ -1,0 +1,348 @@
+{
+  "finished": true,
+  "issues": [],
+  "jobs": [
+    {
+      "http_schema": 6,
+      "issues": [],
+      "job_id": "MTR-INT-015-J01",
+      "os": "ubuntu-26.04",
+      "records": [
+        {
+          "artifact": {
+            "id": 16045619695,
+            "sha256": "5dc9779ef93d29fe1e02814a6252e78c1de37272f419b3d2e202cbcec187f810",
+            "verified": true
+          },
+          "duration_seconds": 51.117042,
+          "environment": {
+            "os": "Linux",
+            "python": "3.14.10",
+            "sqlite": "3.54.1",
+            "uv": "uv 0.13.13 (x86_64-unknown-linux-gnu)"
+          },
+          "facts": {
+            "checks": {
+              "pytest": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 49.008882,
+                    "exit_code": 0,
+                    "log": "pytest-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              },
+              "ruff": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.032154,
+                    "exit_code": 0,
+                    "log": "ruff-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              },
+              "ty": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.215127,
+                    "exit_code": 0,
+                    "log": "ty-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              },
+              "wheel_smoke": {
+                "status": "PASSED",
+                "steps": [
+                  {
+                    "duration_seconds": 0.063944,
+                    "exit_code": 0,
+                    "log": "wheel_smoke-1.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  },
+                  {
+                    "duration_seconds": 0.264186,
+                    "exit_code": 0,
+                    "log": "wheel-smoke.log",
+                    "reason": null,
+                    "status": "COMPLETED"
+                  }
+                ]
+              }
+            },
+            "files": {
+              "pytest-1.log": {
+                "name": "pytest-1.log",
+                "sha256": "ad552fc8430810a6a6ee120edb1f1c1c0c922b1935ee32d9db09beebdf1c5097",
+                "size_bytes": 741
+              },
+              "pytest.xml": {
+                "name": "pytest.xml",
+                "sha256": "b1e453f57094a5c15243de9a466116b43a60e3935196e4f9cade99af95efc254",
+                "size_bytes": 69927
+              },
+              "ruff-1.log": {
+                "name": "ruff-1.log",
+                "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+                "size_bytes": 19
+              },
+              "ty-1.log": {
+                "name": "ty-1.log",
+                "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+                "size_bytes": 19
+              },
+              "wheel-smoke.log": {
+                "name": "wheel-smoke.log",
+                "sha256": "b6d3854dde71bf107d1e2098fec8410f689ade3416c1cb7c11300100a8fd438f",
+                "size_bytes": 292
+              },
+              "wheel_smoke-1.log": {
+                "name": "wheel_smoke-1.log",
+                "sha256": "5b3446186618806f9c74742b4fe65aff08f47ff295f88b5ded1bb281f7cd466a",
+                "size_bytes": 128
+              }
+            },
+            "issues": [],
+            "pytest": {
+              "cases": 605,
+              "errors": 0,
+              "failures": 0,
+              "passed": 605,
+              "skipped": 0,
+              "tests": 605
+            }
+          },
+          "finished_at": "2026-12-07T09:23:48.919398+00:00",
+          "github_job": {
+            "completed_at": "2026-12-07T09:23:53Z",
+            "conclusion": "success",
+            "id": 146527438162,
+            "name": "MTR MTR-INT-015-J01",
+            "started_at": "2026-12-07T09:22:53Z",
+            "status": "completed"
+          },
+          "http_schema": 6,
+          "job_id": "MTR-INT-015-J01",
+          "os": "ubuntu-26.04",
+          "plan_sha256": "6d7b06629bc52eb10ff86cf2a35ef27dd98c979556cab4c90b099afd29159829",
+          "result_version": 1,
+          "run_attempt": 1,
+          "run_id": 47789331080,
+          "runner_commit": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+          "setup": [
+            {
+              "duration_seconds": 0.00154,
+              "exit_code": 0,
+              "log": "setup-runner-sha.log",
+              "name": "runner-sha",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.015577,
+              "exit_code": 0,
+              "log": "setup-runner-clean.log",
+              "name": "runner-clean",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.001417,
+              "exit_code": 0,
+              "log": "setup-target-sha.log",
+              "name": "target-sha",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.007491,
+              "exit_code": 0,
+              "log": "setup-target-clean.log",
+              "name": "target-clean",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.007466,
+              "exit_code": 0,
+              "log": "setup-uv.log",
+              "name": "uv",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.664942,
+              "exit_code": 0,
+              "log": "setup-python.log",
+              "name": "python",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.564851,
+              "exit_code": 0,
+              "log": "setup-sync.log",
+              "name": "sync",
+              "reason": null,
+              "status": "COMPLETED"
+            },
+            {
+              "duration_seconds": 0.264215,
+              "exit_code": 0,
+              "log": "setup-versions.log",
+              "name": "versions",
+              "reason": null,
+              "status": "COMPLETED"
+            }
+          ],
+          "started_at": "2026-12-07T09:22:57.802356+00:00",
+          "status": "PASSED",
+          "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+          "test_id": "MTR-INT-015",
+          "validation": {
+            "checks": {
+              "pytest": "PASSED",
+              "ruff": "PASSED",
+              "ty": "PASSED",
+              "wheel_smoke": "PASSED"
+            },
+            "issues": [],
+            "pytest": {
+              "cases": 605,
+              "errors": 0,
+              "failures": 0,
+              "passed": 605,
+              "skipped": 0,
+              "tests": 605
+            },
+            "status": "PASSED"
+          }
+        }
+      ],
+      "status": "PASSED"
+    },
+    {
+      "http_schema": 8,
+      "issues": [],
+      "job_id": "MTR-INT-015-J02",
+      "os": "ubuntu-26.04",
+      "records": [
+        {
+          "github_job": {
+            "completed_at": "2026-12-07T09:24:52Z",
+            "conclusion": "cancelled",
+            "id": 146527438226,
+            "name": "MTR MTR-INT-015-J02",
+            "started_at": "2026-12-07T09:22:52Z",
+            "status": "completed"
+          },
+          "http_schema": 8,
+          "job_id": "MTR-INT-015-J02",
+          "os": "ubuntu-26.04",
+          "plan_sha256": "6d7b06629bc52eb10ff86cf2a35ef27dd98c979556cab4c90b099afd29159829",
+          "prior_records": [],
+          "reason": "authorized engineering cancellation attestation: Authorized FINAL-02.3 controlled supersession: control commit 3b50a56aab35b68f364ddffd1cc20d319d9ae83f, successful control run 47789650478, original run cancelled after J01 evidence persisted.",
+          "result_version": 1,
+          "run_attempt": 1,
+          "run_id": 47789331080,
+          "runner_commit": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+          "status": "CANCELLED",
+          "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+          "test_id": "MTR-INT-015",
+          "unconfirmed_checks": [
+            "ruff",
+            "ty",
+            "pytest",
+            "wheel_smoke"
+          ]
+        }
+      ],
+      "status": "CANCELLED"
+    }
+  ],
+  "plan": {
+    "development_stage": "FINAL-02.3",
+    "jobs": [
+      {
+        "acceptance": {
+          "expected_tests": 605,
+          "max_errors": 0,
+          "max_failures": 0,
+          "max_skipped": 0
+        },
+        "checks": [
+          "ruff",
+          "ty",
+          "pytest",
+          "wheel_smoke"
+        ],
+        "http_schema": 6,
+        "job_id": "MTR-INT-015-J01",
+        "os": "ubuntu-26.04",
+        "python_version": "3.14.10",
+        "timeout_minutes": 20,
+        "uv_version": "0.13.13"
+      },
+      {
+        "acceptance": {
+          "expected_tests": 605,
+          "max_errors": 0,
+          "max_failures": 0,
+          "max_skipped": 0
+        },
+        "checks": [
+          "ruff",
+          "ty",
+          "pytest",
+          "wheel_smoke"
+        ],
+        "http_schema": 8,
+        "job_id": "MTR-INT-015-J02",
+        "os": "ubuntu-26.04",
+        "python_version": "3.14.10",
+        "timeout_minutes": 20,
+        "uv_version": "0.13.13"
+      }
+    ],
+    "level": "L3",
+    "max_parallel_jobs": 2,
+    "parent_test_id": "MTR-INT-014",
+    "plan_version": 1,
+    "profile": "REGRESSION",
+    "request_version": 1,
+    "runner_commit": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+    "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+    "test_id": "MTR-INT-015"
+  },
+  "plan_sha256": "6d7b06629bc52eb10ff86cf2a35ef27dd98c979556cab4c90b099afd29159829",
+  "recovery": {
+    "cancellation_attestation": {
+      "job_ids": [
+        "MTR-INT-015-J02"
+      ],
+      "reason": "Authorized FINAL-02.3 controlled supersession: control commit 3b50a56aab35b68f364ddffd1cc20d319d9ae83f, successful control run 47789650478, original run cancelled after J01 evidence persisted."
+    },
+    "plan_archive_digest": "sha256:944cd7eec06aa27f464cea71b5ff97e1133dad04df56bd26e67a2d5a1ada3c87",
+    "plan_artifact_id": 16046516115,
+    "recovery_run_attempt": 1,
+    "recovery_run_id": 47790379754,
+    "recovery_runner_commit": "0964998d93a9fa12faf7432a3047926c3533bb4d"
+  },
+  "report_version": 1,
+  "run_attempt": 1,
+  "run_id": 47789331080,
+  "runner_commit": "f8467cb003ada0ca8f93f8380e6d48c07a189c22",
+  "status": "CANCELLED",
+  "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+  "test_id": "MTR-INT-015",
+  "unexpected_results": []
+}
