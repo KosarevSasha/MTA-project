@@ -47,6 +47,8 @@ def write_json(path, obj):
 
 
 def _planning():
+    from engineering.test_runner.history_guard import audit
+    audit(Path.cwd(), os.environ["GITHUB_SHA"])
     req = register_request(Path.cwd(), os.environ["MTR_BEFORE"],
                            os.environ["GITHUB_SHA"], TRUSTED_TARGETS)
     if req["target_commit"] not in TRUSTED_TARGETS:

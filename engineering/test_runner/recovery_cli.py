@@ -11,6 +11,8 @@ def git(*args):
 
 def main():
     before,head=os.environ["MTR_BEFORE"],os.environ["GITHUB_SHA"]
+    from engineering.test_runner.history_guard import audit
+    audit(Path.cwd(), head)
     require(git("rev-parse","HEAD")==head and git("rev-list","--parents","-n","1",head).split()==[head,before],"not a single direct commit")
     changes=git("diff","--name-status","--no-renames",before,head).splitlines()
     require(len(changes)==1 and changes[0].startswith("A\tengineering/recovery_requests/"),"only one new recovery request allowed")
