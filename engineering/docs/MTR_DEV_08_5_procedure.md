@@ -1,0 +1,6 @@
+# Separate-actor archival procedure
+1. Obtain original report ZIP, archive SHA-256 from GitHub artifact metadata, JSON SHA-256 from MTR REPORT/PREFLIGHT log, run ID and attempt. Verify these belong to the same run and authorized repository.
+2. Offline: `python -m engineering.test_runner.archive_report archive.zip engineering/reports --archive-sha256 <hex> --report-sha256 <hex> --run-id <id> --attempt <n>`.
+3. Review report for secrets and verify identity, preserve original bytes. Helper verifies both digests, rejects unsafe ZIP and nonterminal/mismatched report, writes atomically with an exclusive hardlink on supported filesystems. It never writes to Git or uses credentials. If hardlinks unsupported, fail closed.
+4. Authorized engineering actor checks destination absence in Git, creates a new archive index batch, commits only reports/index/docs without force, verifies Git blob identities against originals. Report JSON files use -text to prevent line-ending conversion. No runner write token. No automatic archival job; repeat this procedure for subsequent runs before expiry.
+5. Raw evidence artifacts are not permanently archived by this helper. Branch protection and external recovery of a wholly cancelled run remain separate open gates.
