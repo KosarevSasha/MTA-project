@@ -1,0 +1,28 @@
+name: MTR FINAL-02.1 independent recovery
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-final-02-1.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recover original cancelled attempt
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
+        run: python3 -m engineering.calibration.final_02_1_recover
+      - name: Preserve recovered report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-recovered-47785792156-1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recovered-report/
+          if-no-files-found: error
+          retention-days: 30
