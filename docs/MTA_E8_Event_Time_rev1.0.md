@@ -135,3 +135,16 @@ expects schema 8 readiness without DB mutation. No automatic migration added.
 Expected baseline 582 cases per HTTP schema; dual regressions and explicit HTTP
 time-field coverage pending. API v2 publication, Linux/PROD gates remain open.
 This DEV branch must not be deployed to FirstVDS. No PROD changes authorized.
+
+## E8.6.4–5 — dual regression and explicit HTTP time tests
+
+DEV evidence at 6b3b054 (engineer screenshots, 2026-12-07): Ruff/ty passed;
+21 startup cases in 3.80s; 52 API cases on schema 8 in 5.17s. Full regression
+582 in 115.03s (HTTP schema 6), 582 in 108.81s (HTTP schema 8), according to
+agreed run order; final screenshots show totals, not command lines. TM41 passed.
+HT01–HT10 add explicit HTTP checks for normalized occurrence, server receipt,
+sale projection, retry, unload, conflict, failed sale, fault status/chronology,
+late delivery and Monitor nullable times. Tests exercise both schemas; HT10
+seeds v2 history only in disposable schema 8 for read compatibility, not v2
+HTTP ingestion. No runtime or migration changes. Expected 592 full cases per
+HTTP schema, DEV execution pending. TM42 acceptance pending; no PROD changes.
