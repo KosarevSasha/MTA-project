@@ -526,3 +526,21 @@ def test_ct10_inspection_detects_bad_history(timed_db, tmp_path, occurred):
     with pytest.raises(MigrationError, match="historical fault|Historical fault"):
         inspect(tmp_path / "time.db")
     assert timed_db.execute("SELECT occurred_at FROM device_errors").fetchone() == (occurred,)
+
+
+def test_e861_monitor_status_opt_in(timed_db):
+    with timed_db, closing(timed_db.cursor()) as cur:
+        cur.execute("BEGIN IMMEDIATE")
+        _internal_fault(cur, 100, "ERROR_SET", None)
+        _internal_fault(cur, 101, "ERROR_CLEAR", None)
+        _internal_fault(cur, 102, "ERROR_SET", None, "COOLING_FAIL")
+    legacy = read_monitor("MTA-001")
+    extended = read_monitor("MTA-001", include_fault_status=True)
+    assert set(legacy) == set(extended)
+    assert legacy["inventory"] == extended["inventory"]
+    assert legacy["sales"] == extended["sales"]
+    assert all("status" not in row for row in legacy["errors"])
+    assert {row["error_code"]: row["status"] for row in extended["errors"]} == {
+        "COIN_JAM": "CLEARED", "COOLING_FAIL": "ACTIVE",
+    }
+    assert all(row["cleared_at"] is None for row in extended["errors"])

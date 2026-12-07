@@ -38,7 +38,7 @@ def test_same_session_on_different_devices(stocked, db, server_url, device_key):
     other_id = "MTA-001"
     with db:
         db.execute("INSERT OR IGNORE INTO devices (device_id) VALUES (?)", (other_id,))
-        db.execute("INSERT OR IGNORE INTO inventory VALUES (?, 'COLA', 0)", (other_id,))
+        db.execute("INSERT OR IGNORE INTO inventory (device_id,product_id,quantity) VALUES (?, 'COLA', 0)", (other_id,))
     other = VirtualMTA(server_url, other_id, device_key)
     assert other.load("COLA", 1)[1] == 200
     before = stock(db, other_id, "COLA")
@@ -143,7 +143,7 @@ def test_concurrent_sales_different_devices(stocked, db, server_url, device_key)
     other_id = "MTA-001"
     with db:
         db.execute("INSERT OR IGNORE INTO devices (device_id) VALUES (?)", (other_id,))
-        db.execute("INSERT OR IGNORE INTO inventory VALUES (?, 'COLA', 0)", (other_id,))
+        db.execute("INSERT OR IGNORE INTO inventory (device_id,product_id,quantity) VALUES (?, 'COLA', 0)", (other_id,))
     other = VirtualMTA(server_url, other_id, device_key)
     assert other.load("COLA", 1)[1] == 200
     before = stock(db, other_id, "COLA")

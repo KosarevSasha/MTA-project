@@ -118,7 +118,7 @@ def test_cross_device_event_id_conflict(mta, db, server_url, device_key):
     other_id = "MTA-001"
     with db:
         db.execute("INSERT OR IGNORE INTO devices (device_id) VALUES (?)", (other_id,))
-        db.execute("INSERT OR IGNORE INTO inventory VALUES (?, 'COLA', 0)", (other_id,))
+        db.execute("INSERT OR IGNORE INTO inventory (device_id,product_id,quantity) VALUES (?, 'COLA', 0)", (other_id,))
     other = VirtualMTA(server_url, other_id, device_key)
     before = stock(db, other_id, "COLA")
     status, answer = send(other, {**body, "device_id": other_id})

@@ -64,5 +64,5 @@ def receive_event(
 
 # --- MTA Monitor 1.0: read-only dashboard, using existing SQLite tables ---
 @router.get("/api/v1/monitor/{device_id}")
-def monitor_device(device_id: str, _operator=operator_required):
-    return read_monitor(device_id)
+def monitor_device(device_id: str, include_fault_status: bool = False, _operator=operator_required):
+    return read_monitor(device_id, include_fault_status=include_fault_status)

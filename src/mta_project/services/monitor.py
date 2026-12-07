@@ -72,7 +72,9 @@ def read_device(device_id: str):
     }
 
 
-def read_monitor(device_id: str, *, include_time_metadata: bool = False):
+def read_monitor(
+    device_id: str, *, include_time_metadata: bool = False, include_fault_status: bool = False,
+):
     """Keep the v1 response shape; extended metadata is internal opt-in only."""
     summary = {}
     active_faults = []
@@ -100,7 +102,9 @@ def read_monitor(device_id: str, *, include_time_metadata: bool = False):
             if include_time_metadata:
                 inventory_fields += ", updated_at"
                 sale_fields += ", received_at"
-                error_fields += ", status"
+            if include_time_metadata or include_fault_status:
+                error_fields += (", status" if timed else
+                                 ", CASE WHEN cleared_at IS NULL THEN 'ACTIVE' ELSE 'CLEARED' END AS status")
             # Retain the legacy order for v1. The extended view uses registration
             # order, which does not imply occurrence chronology for unknown times.
             sale_order = "sale_id DESC" if include_time_metadata else "sold_at DESC, session_id DESC"

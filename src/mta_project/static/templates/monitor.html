@@ -277,7 +277,7 @@
       }
       async function refresh() {
         try {
-          const response = await fetch('/api/v1/monitor/' + encodeURIComponent(id), {
+          const response = await fetch('/api/v1/monitor/' + encodeURIComponent(id) + '?include_fault_status=true', {
             cache: 'no-store'
           });
           if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -303,7 +303,8 @@
             cell(tr, date(e.occurred_at));
             cell(tr, e.error_code);
             cell(tr, date(e.cleared_at));
-            cell(tr, e.cleared_at ? 'Закрыта' : 'АКТИВНА', e.cleared_at ? 'ok' : 'bad')
+            const cleared = e.status === 'CLEARED';
+            cell(tr, cleared ? 'Закрыта' : 'АКТИВНА', cleared ? 'ok' : 'bad')
           });
           el('updated').textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU');
         } catch (err) {

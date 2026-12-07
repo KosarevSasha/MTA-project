@@ -99,3 +99,13 @@ full revenue beyond history limit, COMMIT refusal and retry, inspection of
 malformed/reversed mixed-format history. Eleven new cases (CT10 parameterized),
 580 expected total. Tests only, runtime unchanged, DEV execution pending.
 Schema 8 remains API-blocked; no PROD changes.
+
+E8.5 DEV accepted at 12094f4: 11 CT cases in 3.78s, 38 commercial in
+11.46s, 60/60 repeat concurrency runs, 580 full in 105.97s, Ruff/ty passed.
+E8.6.1 audit of v1 routes and Monitor HTML found status inference from cleared_at.
+Add optional include_fault_status to authenticated monitor route, default response
+unchanged; legacy schema computes status from cleared_at. HTML opts in.
+HTTP test fixture gains --http-schema 6/8 (default 6); schema 8 startup remains
+blocked in this package, so use default until next stage. Explicit inventory
+column lists in cross-device fixtures. Two new tests, expected 582 total.
+No deployment; further compatibility audit and startup enablement pending.

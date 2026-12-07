@@ -355,3 +355,22 @@ class TestOperatorApi:
         with pytest.raises(urllib.error.HTTPError) as exc:
             opener.open(f"{server_url}/login", data.encode())
         assert exc.value.code == 401
+
+
+def test_e861_monitor_status_opt_in_http(mta, server_url):
+    assert mta.set_error("COIN_JAM")[1] == 200
+    assert mta.clear_error("COIN_JAM")[1] == 200
+    assert mta.set_error("COOLING_FAIL")[1] == 200
+    opener = TestOperatorApi._opener(server_url)
+    data = urllib.parse.urlencode({"username": "admin", "password": ADMIN_PASSWORD})
+    opener.open(f"{server_url}/login", data.encode()).close()
+    url = f"{server_url}/api/v1/monitor/{mta.device_id}"
+    with opener.open(url) as response:
+        legacy = json.load(response)
+    with opener.open(url + "?include_fault_status=true") as response:
+        extended = json.load(response)
+    assert set(legacy) == set(extended)
+    assert all("status" not in row for row in legacy["errors"])
+    assert {row["error_code"]: row["status"] for row in extended["errors"]} == {
+        "COIN_JAM": "CLEARED", "COOLING_FAIL": "ACTIVE",
+    }

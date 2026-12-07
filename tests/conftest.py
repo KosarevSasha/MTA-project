@@ -15,7 +15,7 @@ import pytest
 from schema_fixtures import migrate_to_six
 from virtualmta import VirtualMTA
 
-from mta_project.maintenance.migrations import apply_baseline
+from mta_project.maintenance.migrations import apply_baseline, apply_pending
 
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCTS = {"COLA": 150, "WATER": 80, "CHIPS": 120}
@@ -39,8 +39,12 @@ def device_key() -> str:
     return "k" * 40
 
 
+def pytest_addoption(parser):
+    parser.addoption("--http-schema", choices=("6", "8"), default="6")
+
+
 @pytest.fixture(scope="session")
-def db_path(tmp_path_factory) -> Path:
+def db_path(tmp_path_factory, pytestconfig) -> Path:
     """Пустая БД со схемой из mta_schema.sql + mta_errors.sql."""
     path = tmp_path_factory.mktemp("mta") / "test.db"
     conn = sqlite3.connect(path)
@@ -55,7 +59,11 @@ def db_path(tmp_path_factory) -> Path:
     finally:
         conn.close()
     apply_baseline(path, path.with_name("baseline-backup.db"))
-    migrate_to_six(path, path.with_name("schema1-backup.db"))
+    backup = path.with_name("schema1-backup.db")
+    if pytestconfig.getoption("--http-schema") == "8":
+        apply_pending(path, backup)
+    else:
+        migrate_to_six(path, backup)
     return path
 
 
