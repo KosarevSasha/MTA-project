@@ -1,0 +1,27 @@
+name: CI-001 pilot
+on:
+  push:
+    branches:
+      - engineering/ci-pilot
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Execute isolated Python smoke test
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import platform
+          import sys
+          print("CI-001 START")
+          print("Python:", sys.version)
+          print("OS:", platform.system())
+          print("Commit:", os.environ["GITHUB_SHA"])
+          assert platform.system() == "Linux"
+          assert sum(range(101)) == 5050
+          print("CI-001 PASS")
+          PY
