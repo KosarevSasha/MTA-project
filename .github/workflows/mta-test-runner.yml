@@ -27,6 +27,14 @@ jobs:
           MTR_BEFORE: ${{ github.event.before }}
           PYTHONDONTWRITEBYTECODE: '1'
         run: python3 -m engineering.test_runner.workflow_cli plan
+      - name: Persist original execution plan
+        if: steps.plan.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mtr-plan.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload preflight rejection or error
         if: failure() && steps.plan.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

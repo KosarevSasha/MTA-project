@@ -56,6 +56,9 @@ def _planning():
         for key, value in (("plan",plan), ("matrix",{"include":plan["jobs"]}),
                            ("parallel",plan["max_parallel_jobs"])):
             f.write(key+"="+json.dumps(value,separators=(",",":"),ensure_ascii=True)+"\n")
+    from engineering.test_runner.recovery import plan_envelope
+    run,attempt=run_identity()
+    write_json(Path("mtr-plan.json"),plan_envelope(plan,run,attempt))
     print("MTR plan",plan["test_id"],plan_digest(plan),flush=True)
 
 

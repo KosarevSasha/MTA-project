@@ -1,0 +1,30 @@
+name: MTR independent recovery
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['engineering/recovery_requests/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recover terminal original attempt
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
+          MTR_BEFORE: ${{ github.event.before }}
+        run: python3 -m engineering.test_runner.recovery_cli
+      - name: Preserve recovered report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mtr-recovered-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recovered-report/
+          if-no-files-found: warn
+          retention-days: 30
