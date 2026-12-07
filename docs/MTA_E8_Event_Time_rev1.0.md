@@ -166,3 +166,13 @@ historical canonical fingerprints and full v1/v2 compatibility remain review
 items. Direct trusted service calls without raw text retain their existing contract.
 13 new cases (8 HTTP/service, 5 formatter), expected 605 per full regression.
 DEV tests pending. No production authorization or changes.
+
+## E8.7.1b–3 — final DEV evidence and acceptance
+
+At 0a086c0: Ruff/ty passed; Time Utils 37 in 0.11s and repeat 0.10s;
+HTTP time package 18 on schema 6 in 3.37s and 18 on schema 8 in 4.64s.
+Full regression 605 on each HTTP schema (109.27s / 113.60s, agreed run
+order; final screenshots show totals). Fresh wheel build and resource smoke
+passed on 2026-12-07. F02/F03 closed within tested Windows DEV scope.
+See MTA_E8_Acceptance_rev1.0.md for scope, limitations, deferred work and
+checkpoint procedure. No runtime changes in this documentation commit.
