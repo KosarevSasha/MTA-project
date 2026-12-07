@@ -1,5 +1,7 @@
 """Prepare a fresh trusted checkout with a private environment and fixed tools."""
 import json
+import hashlib
+from engineering.test_runner.environment_passport import PROBE, validate_passport
 import os
 import platform
 import re
@@ -71,11 +73,16 @@ def prepare(job, target_commit, runner_commit, runner, target, results, uv, dead
         step("python", [str(uv),"python","install","3.14.10"], target)
         step("sync", [str(uv),"sync","--locked","--python","3.14.10","--group","dev","--group","test"], target)
         info = step("versions", [str(uv),"run","--no-sync","python","-c",
-              "import sys,platform,sqlite3,json; print(json.dumps(dict(python=platform.python_version(),os=platform.system(),sqlite=sqlite3.sqlite_version)))"], target)
+              PROBE], target)
         actual = json.loads(info.splitlines()[-1])
         if actual["python"] != job["python_version"] or actual["os"] != expected:
             raise EnvironmentError("actual environment mismatch")
-        actual["uv"] = uv_text
+        actual.update(uv=uv_text, runner_commit=runner_commit, target_commit=target_commit, job_id=job["job_id"])
+        if actual["lock_sha256"] != hashlib.sha256((target/"uv.lock").read_bytes()).hexdigest():
+            raise EnvironmentError("lock digest mismatch")
+        validate_passport(actual,job,runner_commit,target_commit)
+        with (results/"environment.json").open("x",encoding="utf-8") as f:
+            json.dump(actual,f,sort_keys=True,indent=2)
         return env, actual, stages
     finally:
         (results / "setup.json").write_text(json.dumps(stages, indent=2), encoding="utf-8")
