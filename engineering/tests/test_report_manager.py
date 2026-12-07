@@ -124,3 +124,25 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_report(self.report(False),d)
             self.assertEqual(list(Path(d).iterdir()),[])
+
+    def test_contradictory_summary_rejected(self):
+        self.results[0]["check_results"]={k:dict(status="PASSED",reason="supplied") for k in self.plan["jobs"][0]["checks"]}
+        self.results[0]["check_results"]["ruff"]["status"]="FAILED"
+        report=self.report()
+        self.assertEqual(report["status"],"ERROR")
+
+    def test_reused_artifact_check_results_unconfirmed(self):
+        self.results[1]["artifact"]["id"]=1
+        report=self.report()
+        for row in report["jobs"][:2]:
+            self.assertEqual(set(v["status"] for v in row["check_results"].values()),{"ERROR"})
+
+    def test_prior_verified_failures_preserved(self):
+        from engineering.test_runner.job_reconciliation import reconcile
+        self.fail_first()
+        prior=self.results[0]
+        prior["validation"]["pytest_details"]=[dict(iteration=1,status="FAILED",reasons=["failure"],cases=[dict(name="confirmed_case",outcome="failure")])]
+        self.results[0]=reconcile(prior,self.plan["jobs"][0],[prior],[])[0]
+        report=self.report()
+        self.assertEqual(report["status"],"ERROR")
+        self.assertTrue(any(v.get("testcase",{}).get("name")=="confirmed_case" for v in report["violations"]))
