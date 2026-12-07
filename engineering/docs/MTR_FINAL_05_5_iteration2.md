@@ -1,0 +1,2 @@
+# FINAL-05.5 iteration 2
+Independent per-iteration verification and indexed partial counts, explicit JUnit nonpassing case records and per-iteration violations in report. XML content with verified fingerprint is distinguished from verified command completion. Damaged XML does not confirm its case claims; unaffected iterations retain outcomes. Existing validation schema extended, historical artifacts may require original runner for exact comparison; old reports unchanged. Tests pending. No server changes.

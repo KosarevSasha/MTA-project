@@ -147,7 +147,13 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
         for record in row["records"]:
             for reason in record.get("verification_issues",[]):
                 violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
-            for reason in (record.get("validation") or {}).get("issues",[]):
+            validation=record.get("validation") or {}
+            for iteration in validation.get("pytest_details",[]):
+                if iteration["status"]!="PASSED":
+                    violations.append(dict(job_id=row["job_id"],check="pytest",iteration=iteration["iteration"],status=iteration["status"],reason="; ".join(iteration["reasons"]) or "test acceptance failed"))
+                for case in iteration["cases"]:
+                    violations.append(dict(job_id=row["job_id"],check="pytest",iteration=iteration["iteration"],status="FAILED" if case["outcome"]=="failure" else "ERROR" if case["outcome"]=="error" else "SKIPPED",reason="verified JUnit case outcome",testcase=copy.deepcopy(case)))
+            for reason in validation.get("issues",[]):
                 violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
             if record.get("status") in ("ERROR","CANCELLED") and record.get("reason"):
                 violations.append(dict(job_id=row["job_id"],check=None,status=record["status"],reason=record["reason"]))

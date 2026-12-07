@@ -1,6 +1,7 @@
 """Independent acceptance checks for DEV-04 command evidence."""
 from engineering.test_runner.result_collector import fingerprint, junit, EvidenceError
 from engineering.test_runner.profile_catalog import xml_names
+from engineering.test_runner.pytest_evidence import verify_iterations
 
 
 def validate(job, facts, root):
@@ -9,6 +10,7 @@ def validate(job, facts, root):
     if set(checks) != set(job["checks"]):
         issues.append("execution checks differ from plan")
     damaged=set()
+    pytest_details=[]
     for name, saved in facts["files"].items():
         try:
             if fingerprint(root, name) != saved:
@@ -28,9 +30,15 @@ def validate(job, facts, root):
             else:
                 outcomes[check]="NOT_RUN"
             continue
-        required = [f"{check}-1.log"]
         if check == "pytest":
-            required = [f"pytest-{i+1}.log" for i in range(len(xml_names(job)))]
+            status,pytest_details,extra=verify_iterations(job,record,facts,root,damaged)
+            issues.extend(extra)
+            if status=="PASSED" and record.get("status")!="PASSED":
+                status="ERROR"
+                issues.append("pytest: inconsistent executor status")
+            outcomes[check]=status
+            continue
+        required = [f"{check}-1.log"]
         if check == "wheel_smoke":
             required.append("wheel-smoke.log")
         if len(steps) != len(required):
@@ -44,31 +52,7 @@ def validate(job, facts, root):
             issues.append("wheel build did not complete successfully")
         else:
             code = steps[-1]["exit_code"]
-            if check == "pytest":
-                try:
-                    names=xml_names(job)
-                    iterations=[junit(root,name) for name in names]
-                    totals={k:sum(r[k] for r in iterations) for k in iterations[0]}
-                    if totals!=facts["pytest"] or any(name not in facts["files"] or name in damaged for name in names):
-                        raise EvidenceError("missing or inconsistent collected JUnit")
-                    if len(names)>1 and iterations!=facts.get("pytest_iterations"):
-                        raise EvidenceError("iteration counters disagree")
-                    acc=job["acceptance"]
-                    iteration_outcomes=[]
-                    for counts,step in zip(iterations,steps):
-                        exit_code=step["exit_code"]
-                        count_ok=(counts["tests"]==acc["expected_tests"] if "expected_tests" in acc
-                                  else counts["tests"]>=acc["min_tests"])
-                        limits_ok=all(counts[k]<=acc["max_"+k] for k in ("failures","errors","skipped"))
-                        if exit_code not in (0,1) or (exit_code==0 and (counts["failures"] or counts["errors"])) or (exit_code==1 and not (counts["failures"] or counts["errors"])):
-                            issues.append("pytest exit code inconsistent or infrastructure error")
-                            iteration_outcomes.append("ERROR")
-                        else:
-                            iteration_outcomes.append("PASSED" if exit_code==0 and count_ok and limits_ok and counts["tests"]>0 else "FAILED")
-                    status="ERROR" if "ERROR" in iteration_outcomes else "FAILED" if "FAILED" in iteration_outcomes else "PASSED"
-                except (EvidenceError, OSError) as exc:
-                    issues.append(str(exc))
-            elif code in (0, 1):
+            if code in (0, 1):
                 status = "PASSED" if code == 0 else "FAILED"
             else:
                 issues.append(f"{check}: unexpected exit code {code}")
@@ -83,4 +67,7 @@ def validate(job, facts, root):
         final = "FAILED"
     else:
         final = "PASSED"
-    return {"status": final, "checks": outcomes, "issues": issues, "pytest": facts["pytest"]}
+    result={"status": final, "checks": outcomes, "issues": issues, "pytest": facts["pytest"]}
+    if pytest_details:
+        result["pytest_details"]=pytest_details
+    return result

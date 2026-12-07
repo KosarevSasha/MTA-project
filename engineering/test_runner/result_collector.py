@@ -31,7 +31,7 @@ def fingerprint(root, name):
     return {"name": name, "size_bytes": size, "sha256": digest.hexdigest()}
 
 
-def junit(root, name="pytest.xml"):
+def junit(root, name="pytest.xml", *, details=False):
     path = evidence_path(root, name)
     with path.open("rb") as stream:
         raw = stream.read(16 * 1024 * 1024 + 1)
@@ -45,7 +45,8 @@ def junit(root, name="pytest.xml"):
     if not suites or any(s.tag != "testsuite" for s in suites):
         raise EvidenceError("unsupported JUnit structure")
     totals = dict(tests=0, failures=0, errors=0, skipped=0, cases=0, passed=0)
-    for suite in suites:
+    violations=[]
+    for suite_index,suite in enumerate(suites,1):
         counts = {}
         for key in ("tests", "failures", "errors", "skipped"):
             value = suite.get(key)
@@ -56,12 +57,13 @@ def junit(root, name="pytest.xml"):
         if len(cases) != len(list(suite.iter("testcase"))):
             raise EvidenceError("nested cases unsupported")
         actual = dict(failures=0, errors=0, skipped=0)
-        for case in cases:
+        for case_index,case in enumerate(cases,1):
             marks = [c.tag for c in case if c.tag in ("failure", "error", "skipped")]
             if len(marks) > 1:
                 raise EvidenceError("ambiguous testcase outcome")
             if marks:
                 actual[{"failure":"failures","error":"errors","skipped":"skipped"}[marks[0]]] += 1
+                violations.append(dict(suite=suite_index,case=case_index,classname=case.get("classname",""),name=case.get("name",""),outcome=marks[0],file=name))
         if counts["tests"] != len(cases) or any(counts[k] != actual[k] for k in actual):
             raise EvidenceError("JUnit counters disagree with testcase outcomes")
         for key in counts:
@@ -73,7 +75,7 @@ def junit(root, name="pytest.xml"):
             value = tree.get(key)
             if value is not None and (not re.fullmatch(r"[0-9]{1,9}", value) or int(value) != totals[key]):
                 raise EvidenceError("root counters disagree")
-    return totals
+    return (totals,violations) if details else totals
 
 
 def collect(job, execution, root):
@@ -99,7 +101,8 @@ def collect(job, execution, root):
                 iterations.append(junit(root,name))
             except (EvidenceError, OSError) as exc:
                 facts["issues"].append(f"{name}: {exc}")
-        if len(iterations)==len(names):
+                iterations.append(None)
+        if all(r is not None for r in iterations):
             facts["pytest"]={k:sum(r[k] for r in iterations) for k in iterations[0]}
         if len(names)>1:
             facts["pytest_iterations"]=iterations
