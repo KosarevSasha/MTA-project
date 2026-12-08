@@ -1,0 +1,19 @@
+name: MTR INT-036 failure diagnosis
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-diagnose-036.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m engineering.calibration.diagnose_036
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
