@@ -1,0 +1,3 @@
+# E9.2 audit correction regression — INT-032
+
+2026-12-08. Independent verification run 48019882268 passed. INT-032 run 48019009279: PASSED; 16/16 checks; 714 pytest cases per environment, 2856/2856 executions; 76 primary members verified. Original report and passport bytes retained in archive 010, Git blob identities checked. Target c80b281c0a791ed8942aafcd9ee14e551fd4652d. SC36–SC38 tested; recommend closure of E9-F02 for the tested scenarios. Scope storage and migration, not schema 9 HTTP operation, service or CLI. S1 subject to 30-day retention. Formal acceptance separate; no PROD authorization.
