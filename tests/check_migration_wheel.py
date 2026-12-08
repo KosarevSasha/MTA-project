@@ -22,7 +22,11 @@ import sqlite3
 from pathlib import Path
 from mta_project.maintenance import migrations as m
 
-assert m.RESOURCE_ROOT.is_relative_to(Path.cwd() / 'installed')
+installed = (Path.cwd() / 'installed').resolve()
+assert Path(m.__file__).resolve().is_relative_to(installed)
+assert m.RESOURCE_ROOT.resolve().is_relative_to(installed)
+print('Wheel module:', Path(m.__file__).resolve(), flush=True)
+print('Wheel resources:', m.RESOURCE_ROOT.resolve(), flush=True)
 path = Path('wheel-test.db')
 with sqlite3.connect(path) as conn:
     for name in m.BASELINE_FILES:
