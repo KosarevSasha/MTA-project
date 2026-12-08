@@ -1,13 +1,19 @@
 """IS-01 tests on isolated copies of the packaged operational schema."""
 
+import inspect
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 import pytest
+from fastapi import HTTPException
 from schema_fixtures import migrate_to_eight, migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
+from mta_project.models import DeviceEvent, Heartbeat
+from mta_project.services import events
+from mta_project.services.heartbeat import process_heartbeat
 from mta_project.services.inventory import (
     INTEGER_MAX,
     InventoryError,
@@ -192,3 +198,112 @@ def test_quantity_boundary(cur9, quantity):
     with cur9.connection:
         cur9.execute("BEGIN IMMEDIATE")
         assert _absolute(cur9, new_quantity=quantity).after.quantity == quantity
+
+
+# IS-02: direct service calls on disposable schema 9; no HTTP startup bypass.
+def _commercial(kind, event_id="E1", quantity=2):
+    data = (
+        {"product_id": "COLA", "price": 150, "payment": "SUCCESS", "dispense": "SUCCESS"}
+        if kind == "SALE" else {"product_id": "COLA", "quantity": quantity}
+    )
+    return DeviceEvent(
+        event_id=event_id, device_id=KEY[0], event_type=kind,
+        session_id="S1" if kind == "SALE" else None,
+        created_at=datetime.fromisoformat(NOW), data=data,
+    )
+
+
+@pytest.fixture
+def commercial_db(make_db, monkeypatch):
+    def make(version):
+        path = make_db(version)
+        monkeypatch.setenv("MTA_DB_PATH", str(path))
+        monkeypatch.setattr(events, "server_received_at", lambda: NOW)
+        return path
+    return make
+
+
+@pytest.mark.parametrize("kind,quantity", [("SALE", 6), ("LOAD", 9), ("UNLOAD", 5)])
+def test_commercial_revision_and_retry(commercial_db, kind, quantity):
+    path = commercial_db(9)
+    event = _commercial(kind)
+    assert events.process_event(event) == {"status": "accepted", "event_id": "E1"}
+    assert events.process_event(event) == {"status": "already_accepted", "event_id": "E1"}
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT quantity,revision,updated_at FROM inventory").fetchone() == (
+            quantity, 1, NOW,
+        )
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone() == (1,)
+        assert conn.execute("SELECT COUNT(*) FROM sales").fetchone() == (int(kind == "SALE"),)
+        assert conn.execute("SELECT COUNT(*) FROM stock_corrections").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind,initial,reason", [
+    ("SALE", 0, "Product not found or inventory is empty"),
+    ("LOAD", INTEGER_MAX, "Inventory record unavailable or integer range exceeded"),
+    ("UNLOAD", 1, "Product not found or insufficient inventory"),
+])
+@pytest.mark.parametrize("version", [6, 8, 9])
+def test_commercial_rejection_compatibility(commercial_db, kind, initial, reason, version):
+    path = commercial_db(version)
+    with closing(sqlite3.connect(path)) as conn:
+        with conn:
+            conn.execute("UPDATE inventory SET quantity=?", (initial,))
+        before = capture(conn)
+        with pytest.raises(HTTPException) as exc:
+            events.process_event(_commercial(kind))
+        assert exc.value.status_code == 400
+        assert exc.value.detail == {"status": "bad_request", "event_id": None, "reason": reason}
+        assert capture(conn) == before
+
+
+@pytest.mark.parametrize("kind", ["SALE", "LOAD", "UNLOAD"])
+def test_commercial_revision_overflow(commercial_db, kind):
+    path = commercial_db(9)
+    with closing(sqlite3.connect(path)) as conn:
+        with conn:
+            conn.execute("UPDATE inventory SET revision=?", (INTEGER_MAX,))
+        before = capture(conn)
+        with pytest.raises(HTTPException) as exc:
+            events.process_event(_commercial(kind))
+        assert exc.value.status_code == 503
+        assert exc.value.detail == "Database temporarily unavailable"
+        assert capture(conn) == before
+
+
+@pytest.mark.parametrize("kind", ["SALE", "LOAD", "UNLOAD"])
+def test_commercial_inventory_failure_rollback(commercial_db, monkeypatch, kind):
+    path = commercial_db(9)
+    original = events.apply_delta
+
+    def fail_after_write(*args, **kwargs):
+        original(*args, **kwargs)
+        raise sqlite3.OperationalError("Injected failure after stock write")
+
+    monkeypatch.setattr(events, "apply_delta", fail_after_write)
+    with closing(sqlite3.connect(path)) as conn:
+        before = capture(conn)
+        with pytest.raises(HTTPException) as exc:
+            events.process_event(_commercial(kind))
+        assert exc.value.status_code == 503
+        assert capture(conn) == before
+    monkeypatch.setattr(events, "apply_delta", original)
+    assert events.process_event(_commercial(kind))["status"] == "accepted"
+
+
+def test_commercial_clock_and_heartbeat(commercial_db, monkeypatch):
+    path = commercial_db(9)
+    monkeypatch.setattr(events, "server_received_at", lambda: LATER)
+    events.process_event(_commercial("LOAD"))
+    monkeypatch.setattr(events, "server_received_at", lambda: NOW)
+    events.process_event(_commercial("UNLOAD", "E2"))
+    process_heartbeat(Heartbeat(device_id=KEY[0], state="IDLE", active_error="NONE"))
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT quantity,revision,updated_at FROM inventory").fetchone() == (7, 2, LATER)
+        assert conn.execute("SELECT received_at FROM events WHERE event_id='E2'").fetchone() == (NOW,)
+
+
+def test_commercial_projection_delegation():
+    source = inspect.getsource(events.apply_commercial_projection)
+    assert "apply_delta(" in source
+    assert "UPDATE inventory" not in inspect.getsource(events)

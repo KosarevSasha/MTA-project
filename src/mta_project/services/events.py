@@ -18,16 +18,15 @@ from mta_project.services.event_normalizer import (
     validate_time_text,
 )
 from mta_project.services.faults import clear_fault, set_fault
+from mta_project.services.inventory import InventoryError, apply_delta
 from mta_project.storage.operational import get_db_connection
 from mta_project.time_utils import (
-    nonregressing_time,
     normalize_calendar_time,
     parse_calendar_time,
     server_received_at,
     to_db_time,
 )
 from mta_project.validation import (
-    SQLITE_INTEGER_MAX,
     bad_request,
     validate_event,
     validate_new_event_fields,
@@ -143,7 +142,7 @@ def apply_commercial_projection(
     """Apply validated commercial data after event insert, inside caller transaction.
 
     The caller owns identity, session checks, validation, sequence tracking and ACK.
-    Schema 7 requires receipt; older schemas retain their existing projection.
+    Timed schemas require receipt; older schemas retain their existing projection.
     """
     if not cur.connection.in_transaction:
         raise RuntimeError("Commercial projection requires caller transaction")
@@ -166,47 +165,24 @@ def apply_commercial_projection(
                 "INSERT INTO sales (session_id,device_id,product_id,price,payment,dispense,"
                 "sold_at,event_id) VALUES (?,?,?,?,?,?,?,?)", values,
             )
-        delta, minimum, maximum = -1, 1, SQLITE_INTEGER_MAX
+        delta = -1
         reason = "Product not found or inventory is empty"
     elif event_type == "LOAD":
         delta = data["quantity"]
-        minimum, maximum = 0, SQLITE_INTEGER_MAX - delta
         reason = "Inventory record unavailable or integer range exceeded"
     elif event_type == "UNLOAD":
         delta = -data["quantity"]
-        minimum, maximum = -delta, SQLITE_INTEGER_MAX
         reason = "Product not found or insufficient inventory"
     else:
         raise ValueError("Unsupported commercial event")
 
-    product = data["product_id"]
-    if timed:
-        row = cur.execute(
-            "SELECT updated_at FROM inventory WHERE device_id=? AND product_id=?",
-            (device_id, product),
-        ).fetchone()
-        if row is None:
-            raise ValueError(reason)
-        assert received_at is not None
-        try:
-            updated = nonregressing_time(row[0], received_at)
-        except (ValueError, TypeError, OverflowError) as error:
-            raise sqlite3.OperationalError("Invalid inventory timestamp") from error
-        cur.execute(
-            "UPDATE inventory SET quantity=quantity+?,updated_at=? "
-            "WHERE device_id=? AND product_id=? AND typeof(quantity)='integer' "
-            "AND quantity BETWEEN ? AND ? RETURNING quantity",
-            (delta, updated, device_id, product, minimum, maximum),
-        )
-    else:
-        cur.execute(
-            "UPDATE inventory SET quantity=quantity+? "
-            "WHERE device_id=? AND product_id=? AND typeof(quantity)='integer' "
-            "AND quantity BETWEEN ? AND ? RETURNING quantity",
-            (delta, device_id, product, minimum, maximum),
-        )
-    if not cur.fetchall():
-        raise ValueError(reason)
+    try:
+        apply_delta(cur, device_id, data["product_id"], delta, timestamp=received_at)
+    except InventoryError as error:
+        if error.code in {"inventory_not_found", "quantity_out_of_range", "invalid_inventory_quantity"}:
+            raise ValueError(reason) from None
+        # A failed CAS or exhausted revision is a storage failure, not a bad device event.
+        raise sqlite3.OperationalError("Inventory mutation failed") from error
 
 
 def process_event(event: DeviceEvent, *, raw_created_at: str | None = None):
