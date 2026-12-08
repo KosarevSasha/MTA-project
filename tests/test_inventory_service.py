@@ -7,7 +7,12 @@ from datetime import datetime
 
 import pytest
 from fastapi import HTTPException
-from schema_fixtures import migrate_to_eight, migrate_to_nine, migrate_to_seven, migrate_to_six
+from schema_fixtures import (
+    migrate_to_eight,
+    migrate_to_nine,
+    migrate_to_seven,
+    migrate_to_six,
+)
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
