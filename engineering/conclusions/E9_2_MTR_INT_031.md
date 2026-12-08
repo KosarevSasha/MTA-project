@@ -1,0 +1,3 @@
+# E9.2 supplementary storage regression — INT-031
+
+2026-12-08. Independent verification run 48017924856 completed successfully. INT-031 run 48003998947: PASSED, 16/16 checks; 655 pytest cases per environment, 2620/2620 executions. 76 primary members verified. Original report and passport bytes retained in archive 009; Git blob identities checked against independent export. Raw S1 artifacts subject to 30-day retention. Target 21806d64479764d064bd1df49f5167d28282e8bc. This conclusion covers storage/migration checks only, not service/CLI or HTTP schema 9; final E9.2 engineering audit and acceptance remain separate. No PROD authorization.
