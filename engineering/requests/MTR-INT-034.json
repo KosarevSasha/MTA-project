@@ -1,0 +1,35 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-034",
+  "created_at": "2026-12-08T10:02:41Z",
+  "description": "E9-F03 corrective iteration 1: IS-01 import order fix, unchanged L4 RELEASE regression",
+  "target_commit": "0b3a02f58879523b192768304362d66ac25e7f27",
+  "development_stage": "E9.3.3",
+  "level": "L4",
+  "profile": "RELEASE",
+  "environments": [
+    "ubuntu-26.04",
+    "windows-2025"
+  ],
+  "schemas": [
+    6,
+    8
+  ],
+  "checks": [
+    "ruff",
+    "ty",
+    "pytest",
+    "wheel_smoke"
+  ],
+  "acceptance": {
+    "expected_tests": 758,
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 4
+  },
+  "parent_test_id": "MTR-INT-033"
+}
