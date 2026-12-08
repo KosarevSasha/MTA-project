@@ -13,7 +13,7 @@ from pathlib import Path
 from mta_project.maintenance.integrity import capture, differences
 from mta_project.maintenance.locking import MaintenanceBusyError, maintenance_lock
 from mta_project.maintenance.reporting import MigrationReport, snapshot
-from mta_project.time_utils import compare_calendar_times
+from mta_project.time_utils import compare_calendar_times, normalize_calendar_time
 
 BASELINE_VERSION = 1
 SERVER_VERSION = "v1.6-DIAG"
@@ -152,7 +152,7 @@ def _authorize(action, arg1, arg2, database, trigger):
     # SQLite checks existing rows internally when ADD COLUMN has a CHECK.
     # This read-only pragma is safe; all other pragmas remain prohibited.
     if action == sqlite3.SQLITE_PRAGMA:
-        if arg1 == "quick_check" and arg2 == "events" and database == "main":
+        if arg1 == "quick_check" and arg2 in ("events", "inventory") and database == "main":
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
     if action in (
@@ -260,6 +260,8 @@ def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
             _validate_gap_progress(conn)
         if version >= 8:
             _validate_fault_chronology(conn)
+        if version >= 9:
+            _validate_stock_schema(conn)
         return version
 
 
@@ -363,6 +365,45 @@ def _validate_time_backfill(conn: sqlite3.Connection):
     for query in checks:
         if conn.execute(query + " LIMIT 1").fetchone() is not None:
             raise MigrationError("Invalid historical time backfill")
+
+
+def _validate_inventory_quantities(conn: sqlite3.Connection):
+    if conn.execute(
+        "SELECT 1 FROM inventory WHERE typeof(quantity) != 'integer' OR quantity < 0 LIMIT 1"
+    ).fetchone() is not None:
+        raise MigrationError("Invalid historical inventory quantity")
+
+
+def _validate_stock_schema(conn: sqlite3.Connection):
+    _validate_inventory_quantities(conn)
+    if conn.execute(
+        "SELECT 1 FROM inventory WHERE typeof(revision) != 'integer' OR revision < 0 LIMIT 1"
+    ).fetchone() is not None:
+        raise MigrationError("Invalid inventory revision")
+    if conn.execute(
+        "SELECT 1 FROM stock_corrections c WHERE "
+        "(c.related_conflict_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM event_conflicts f "
+        "WHERE f.conflict_id=c.related_conflict_id AND f.device_id=c.device_id)) OR "
+        "(c.related_gap_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM event_sequence_gaps g "
+        "WHERE g.gap_id=c.related_gap_id AND g.device_id=c.device_id)) LIMIT 1"
+    ).fetchone() is not None:
+        raise MigrationError("Invalid stock correction reference")
+    for applied_at, reason, operator in conn.execute(
+        "SELECT applied_at,reason,operator_id FROM stock_corrections"
+    ):
+        try:
+            if normalize_calendar_time(applied_at) != applied_at or not reason.strip() or not operator.strip():
+                raise ValueError("Invalid correction metadata")
+        except (ValueError, TypeError, OverflowError, AttributeError) as error:
+            raise MigrationError("Invalid stock correction metadata") from error
+
+
+def _validate_stock_backfill(conn: sqlite3.Connection):
+    _validate_stock_schema(conn)
+    if conn.execute("SELECT 1 FROM inventory WHERE revision != 0 LIMIT 1").fetchone() is not None:
+        raise MigrationError("Invalid inventory revision backfill")
+    if conn.execute("SELECT 1 FROM stock_corrections LIMIT 1").fetchone() is not None:
+        raise MigrationError("Stock correction history must start empty")
 
 
 def _verify_sequences(conn: sqlite3.Connection, before: dict[str, int]):
@@ -530,6 +571,8 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
     before = capture(conn)
     ledger_before = _ledger(conn)
     sequences_before = _sequences(conn)
+    if migration.version == 9 and migration.name == "stock_corrections":
+        _validate_inventory_quantities(conn)
     _execute_script(conn, migration.sql)
     _integrity(conn)
     if migration.version >= 6 and migration.name == "sequence_integrity":
@@ -540,6 +583,10 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
     if migration.version == 8 and migration.name == "fault_chronology":
         _validate_gap_progress(conn)
         _validate_fault_chronology(conn)
+    if migration.version == 9 and migration.name == "stock_corrections":
+        _validate_gap_progress(conn)
+        _validate_fault_chronology(conn)
+        _validate_stock_backfill(conn)
     _verify_preservation(conn, before)
     if _ledger(conn) != ledger_before:
         raise MigrationError("Migration ledger changed")

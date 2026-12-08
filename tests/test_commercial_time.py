@@ -8,13 +8,13 @@ from threading import Barrier, Event, local
 
 import pytest
 from fastapi import HTTPException
+from schema_fixtures import migrate_to_eight
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
     ROOT,
     MigrationError,
     apply_baseline,
-    apply_pending,
     inspect,
 )
 from mta_project.models import DeviceEvent, Heartbeat
@@ -43,7 +43,7 @@ def timed_db(tmp_path, monkeypatch):
         conn.execute("INSERT INTO products (product_id) VALUES ('COLA')")
         conn.execute("INSERT INTO inventory (device_id,product_id,quantity) VALUES ('MTA-001','COLA',5)")
     apply_baseline(path, tmp_path / "baseline.db")
-    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8]
+    assert migrate_to_eight(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8]
     monkeypatch.setenv("MTA_DB_PATH", str(path))
     monkeypatch.setattr(events, "server_received_at", lambda: RECEIPT)
     with closing(sqlite3.connect(path)) as conn:

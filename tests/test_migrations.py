@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from schema_fixtures import migrate_to_seven, migrate_to_six
+from schema_fixtures import migrate_to_eight, migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance.migrations import (
     BASELINE_FILES,
@@ -709,10 +709,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4, 5, 6, 7, 8]
-    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7, 8]
+    assert plan(historical) == [2, 3, 4, 5, 6, 7, 8, 9]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7, 8, 9]
     assert inspect(backup) == 1
-    assert inspect(historical) == 8
+    assert inspect(historical) == 9
     with closing(sqlite3.connect(historical)) as conn:
         assert not differences(conn, before)
         after = capture(conn)
@@ -975,7 +975,7 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
     root = tmp_path / "schema5_resources"
     shutil.copytree(RESOURCE_ROOT, root)
     directory = root / "migrations" / "operational"
-    for version in ("006", "007", "008"):
+    for version in ("006", "007", "008", "009"):
         for script in directory.glob(f"{version}_*.sql"):
             script.unlink()
     apply_baseline(historical, tmp_path / "baseline.db", root=root)
@@ -1275,7 +1275,7 @@ def test_e856_migration_preserves_faults(time_db, tmp_path, empty):
             "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
         ).fetchall()
     backup = tmp_path / "before8.db"
-    assert apply_pending(time_db, backup) == [8]
+    assert migrate_to_eight(time_db, backup) == [8]
     assert inspect(time_db) == 8
     assert inspect(backup) == 7
     for db in (time_db, backup):
@@ -1285,7 +1285,7 @@ def test_e856_migration_preserves_faults(time_db, tmp_path, empty):
             assert conn.execute(
                 "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"
             ).fetchall() == triggers
-    assert apply_pending(time_db, tmp_path / "unused8.db") == []
+    assert migrate_to_eight(time_db, tmp_path / "unused8.db") == []
 
 
 @pytest.mark.parametrize("phase", ["chronology", "rebuild", "commit"])
@@ -1327,6 +1327,6 @@ def test_e856_migration_failure(time_db, tmp_path, monkeypatch, phase):
     backup = tmp_path / "failed8.db"
     expected = MigrationError if phase == "chronology" else sqlite3.DatabaseError
     with pytest.raises(expected):
-        apply_pending(time_db, backup)
+        migrate_to_eight(time_db, backup)
     assert inspect(time_db) == inspect(backup) == 7
     assert snapshot(time_db) == snapshot(backup) == before

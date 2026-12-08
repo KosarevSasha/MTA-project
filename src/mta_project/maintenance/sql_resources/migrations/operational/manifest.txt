@@ -12,3 +12,5 @@
 007_event_time.sql
 008_fault_chronology.schema.sql
 008_fault_chronology.sql
+009_stock_corrections.schema.sql
+009_stock_corrections.sql

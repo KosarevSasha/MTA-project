@@ -12,10 +12,10 @@ import uuid
 from pathlib import Path
 
 import pytest
-from schema_fixtures import migrate_to_six
+from schema_fixtures import migrate_to_eight, migrate_to_six
 from virtualmta import VirtualMTA
 
-from mta_project.maintenance.migrations import apply_baseline, apply_pending
+from mta_project.maintenance.migrations import apply_baseline
 
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCTS = {"COLA": 150, "WATER": 80, "CHIPS": 120}
@@ -61,7 +61,7 @@ def db_path(tmp_path_factory, pytestconfig) -> Path:
     apply_baseline(path, path.with_name("baseline-backup.db"))
     backup = path.with_name("schema1-backup.db")
     if pytestconfig.getoption("--http-schema") == "8":
-        apply_pending(path, backup)
+        migrate_to_eight(path, backup)
     else:
         migrate_to_six(path, backup)
     return path
