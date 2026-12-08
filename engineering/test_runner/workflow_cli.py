@@ -27,7 +27,8 @@ from engineering.test_runner.job_reconciliation import reconcile
 # runner commit, never by arbitrary request parameters.
 TRUSTED_TARGETS = ("78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
                    "86ad29a15727ea1645f2f82bde49749d930c7a4b",
-                   "3ce98e6958581e548748ac10b30c61ae253cc418")
+                   "3ce98e6958581e548748ac10b30c61ae253cc418",
+                   "178b76259c5f993678f06389aadf448a89ec41f4")
 
 
 def utc():
