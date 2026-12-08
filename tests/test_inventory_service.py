@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from schema_fixtures import migrate_to_six, migrate_to_seven, migrate_to_eight
+from schema_fixtures import migrate_to_eight, migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
