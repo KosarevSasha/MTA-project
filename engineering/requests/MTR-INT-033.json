@@ -1,0 +1,34 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-033",
+  "created_at": "2026-12-08T09:56:52Z",
+  "description": "IS-01 standalone Inventory Service, SC46-SC52 storage primitives and legacy compatibility",
+  "target_commit": "fe8331bc2a451b91fddcc3c1ac3558ac01087ab8",
+  "development_stage": "E9.3.3",
+  "level": "L4",
+  "profile": "RELEASE",
+  "environments": [
+    "ubuntu-26.04",
+    "windows-2025"
+  ],
+  "schemas": [
+    6,
+    8
+  ],
+  "checks": [
+    "ruff",
+    "ty",
+    "pytest",
+    "wheel_smoke"
+  ],
+  "acceptance": {
+    "expected_tests": 758,
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 4
+  }
+}
