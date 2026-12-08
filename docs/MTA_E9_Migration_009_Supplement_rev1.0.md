@@ -1,0 +1,3 @@
+# E9.2 supplementary storage verification
+
+2026-12-08. E9-F01 correction verified by INT-030 and archive 008 (f395a1193e362a0830281ef425124fb72928db59); recommend closure. Additional 22 tests: DDL/COMMIT rollback and retry (2), cross-device references (2), parent identity/delete/replace with FK on/off (16), populated inspection and repeat (1), revision overflow (1): total 22. Existing gap identity guards retained. Added scoped conflict parent guards to unreleased migration 009 and its reference; schema-9 lab databases from prior candidate must be recreated, never rewrite ledger/checksum. Normal conflict status updates remain permitted. No changes to migrations 001–008, runtime, CLI or PROD. New candidate requires regression; E9.2 not accepted.

@@ -67,3 +67,22 @@ WHEN typeof(NEW.quantity) != 'integer' OR NEW.quantity < 0
 BEGIN
     SELECT RAISE(ABORT, 'Invalid inventory quantity');
 END;
+
+-- A referenced conflict must retain its identity; normal status updates remain allowed.
+CREATE TRIGGER stock_corrections_conflict_identity_guard
+BEFORE UPDATE OF conflict_id, device_id ON event_conflicts
+WHEN (NEW.conflict_id IS NOT OLD.conflict_id OR NEW.device_id IS NOT OLD.device_id)
+AND EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=OLD.conflict_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Referenced conflict identity is immutable');
+END;
+CREATE TRIGGER stock_corrections_conflict_delete_guard BEFORE DELETE ON event_conflicts
+WHEN EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=OLD.conflict_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Referenced conflict cannot be deleted');
+END;
+CREATE TRIGGER stock_corrections_conflict_replace_guard BEFORE INSERT ON event_conflicts
+WHEN EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=NEW.conflict_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Referenced conflict cannot be replaced');
+END;

@@ -134,3 +134,108 @@ def test_e92_backfill_rollback(schema8, tmp_path, monkeypatch):
     assert migrations.inspect(schema8) == migrations.inspect(backup) == 8
     with closing(sqlite3.connect(schema8)) as conn, closing(sqlite3.connect(backup)) as saved:
         assert capture(conn) == capture(saved)
+
+
+def _seed_references(conn, device="MTA-001"):
+    event_id = f"{device}-E0000000003"
+    conn.execute(
+        "INSERT INTO events(event_id,device_id,event_type,created_at,data,api_version,"
+        "event_seq,boot_id,boot_seq,uptime_ms,device_time) "
+        "VALUES (?,?,'LOAD',?,'{}',2,3,?,1,0,?)",
+        (event_id, device, STAMP, "a" * 32, STAMP),
+    )
+    conn.execute(
+        "INSERT INTO event_sequence_gaps(gap_id,device_id,seq_from,seq_to,detected_at,detected_by_event_id) "
+        "VALUES (1,?,1,2,?,?)", (device, STAMP, event_id),
+    )
+    conn.execute(
+        "INSERT INTO event_conflicts(conflict_id,device_id,conflict_type,event_id,original_event_id,"
+        "original_payload,incoming_payload,conflict_hash,first_seen_at,last_seen_at) "
+        "VALUES (1,?,'EVENT_ID_CONFLICT',?,?,'{}','{}',?,?,?)",
+        (device, event_id, event_id, "a" * 64, STAMP, STAMP),
+    )
+
+
+@pytest.mark.parametrize("phase", ["ddl", "commit"])
+def test_e92_transaction_failure(schema8, tmp_path, monkeypatch, phase):
+    def snapshot(path):
+        with closing(sqlite3.connect(path)) as conn:
+            return capture(conn), migrations._ledger(conn), migrations._sequences(conn), migrations._schema(conn)
+
+    before = snapshot(schema8)
+    original = migrations._apply_one
+
+    def apply(conn, migration, *args):
+        if phase == "ddl":
+            migrations._execute_script(conn, migration.sql.split("CREATE TABLE stock_corrections", 1)[0])
+            raise sqlite3.OperationalError("Injected DDL interruption")
+        original(conn, migration, *args)
+
+        def authorizer(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_apply_one", apply)
+    backup = tmp_path / "failed9.db"
+    with pytest.raises(sqlite3.DatabaseError):
+        migrations.apply_pending(schema8, backup)
+    assert migrations.inspect(schema8) == migrations.inspect(backup) == 8
+    assert snapshot(schema8) == snapshot(backup) == before
+    monkeypatch.setattr(migrations, "_apply_one", original)
+    assert migrations.apply_pending(schema8, tmp_path / "retry9.db") == [9]
+    assert migrations.inspect(schema8) == 9
+
+
+@pytest.mark.parametrize("field", ["related_conflict_id", "related_gap_id"])
+def test_e92_cross_device_reference(stock_db, field):
+    with stock_db:
+        _seed_references(stock_db, "MTA-002")
+    with pytest.raises(sqlite3.IntegrityError, match="Invalid stock correction reference"), stock_db:
+        _insert(stock_db, **{field: 1})
+    assert stock_db.execute("SELECT COUNT(*) FROM stock_corrections").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("foreign_keys", [0, 1])
+@pytest.mark.parametrize("sql", [
+    "UPDATE event_conflicts SET device_id='MTA-002'",
+    "UPDATE event_conflicts SET conflict_id=2",
+    "DELETE FROM event_conflicts",
+    "INSERT OR REPLACE INTO event_conflicts SELECT * FROM event_conflicts",
+    "UPDATE event_sequence_gaps SET device_id='MTA-002'",
+    "UPDATE event_sequence_gaps SET gap_id=2",
+    "DELETE FROM event_sequence_gaps",
+    "INSERT OR REPLACE INTO event_sequence_gaps SELECT * FROM event_sequence_gaps",
+])
+def test_e92_parent_identity(stock_db, foreign_keys, sql):
+    with stock_db:
+        _seed_references(stock_db)
+        _insert(stock_db, related_conflict_id=1, related_gap_id=1)
+    stock_db.execute(f"PRAGMA foreign_keys={foreign_keys}")
+    before = capture(stock_db)
+    with pytest.raises(sqlite3.IntegrityError), stock_db:
+        stock_db.execute(sql)
+    assert capture(stock_db) == before
+
+
+def test_e92_populated_inspection_and_repeat(stock_db, schema8, tmp_path):
+    with stock_db:
+        _seed_references(stock_db)
+        _insert(stock_db, related_conflict_id=1, related_gap_id=1)
+        stock_db.execute("UPDATE inventory SET quantity=6,revision=1")
+        stock_db.execute("UPDATE event_conflicts SET occurrence_count=2,status='UNDER_REVIEW'")
+    before = capture(stock_db)
+    assert migrations.inspect(schema8) == 9
+    assert migrations.apply_pending(schema8, tmp_path / "unused9.db") == []
+    assert not (tmp_path / "unused9.db").exists()
+    assert capture(stock_db) == before
+
+
+def test_e92_revision_overflow(stock_db):
+    with stock_db:
+        stock_db.execute("UPDATE inventory SET revision=?", (2**63 - 1,))
+    with pytest.raises(sqlite3.IntegrityError), stock_db:
+        stock_db.execute("UPDATE inventory SET revision=revision+1,quantity=6")
+    assert stock_db.execute("SELECT quantity,revision FROM inventory").fetchone() == (7, 2**63 - 1)
