@@ -97,14 +97,18 @@ class Rejection(Exception):
     pass
 
 
-def _text(value: object) -> bool:
-    if not isinstance(value, str) or not value.strip() or "\0" in value:
+def _valid_text(value: object) -> bool:
+    if not isinstance(value, str) or "\0" in value:
         return False
     try:
         value.encode("utf-8")
     except UnicodeError:
         return False
     return True
+
+
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and _valid_text(value)
 
 
 def _identifier(value: object, size: int) -> bool:
@@ -129,9 +133,7 @@ def _validate(request: CorrectionRequest) -> None:
         and isinstance(request.reason_code, str) and request.reason_code in REASONS
         and _text(request.reason)
         and all(v is None or _integer(v) for v in (request.related_conflict_id, request.related_gap_id))
-        and (request.notes is None or request.notes == "" or _text(request.notes) or (
-            isinstance(request.notes, str) and request.notes.isspace()
-        ))
+        and (request.notes is None or _valid_text(request.notes))
     ):
         raise Rejection("invalid_parameters")
 
