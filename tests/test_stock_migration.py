@@ -38,10 +38,22 @@ def stock_db(schema8, tmp_path):
 
 
 def _insert(conn, **changes):
-    values = dict(correction_id=CID, device_id="MTA-001", product_id="COLA",
-                  old_quantity=7, new_quantity=6, old_revision=0, new_revision=1,
-                  reason_code="OTHER", reason="Physical count", operator_id="engineer",
-                  applied_at=STAMP, related_conflict_id=None, related_gap_id=None, notes=None)
+    values = {
+        "correction_id": CID,
+        "device_id": "MTA-001",
+        "product_id": "COLA",
+        "old_quantity": 7,
+        "new_quantity": 6,
+        "old_revision": 0,
+        "new_revision": 1,
+        "reason_code": "OTHER",
+        "reason": "Physical count",
+        "operator_id": "engineer",
+        "applied_at": STAMP,
+        "related_conflict_id": None,
+        "related_gap_id": None,
+        "notes": None,
+    }
     values.update(changes)
     cols = ",".join(values)
     placeholders = ",".join("?" for _ in values)
