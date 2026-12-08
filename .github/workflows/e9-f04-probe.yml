@@ -1,0 +1,21 @@
+name: E9-F04 full SQL schema probe
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/e9-f04-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0e6a4834e2c40306429d338b2244389ad2ff5fc
+          path: candidate
+          persist-credentials: false
+      - run: python3 engineering/calibration/e9_f04_probe.py
