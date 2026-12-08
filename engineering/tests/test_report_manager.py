@@ -142,7 +142,9 @@ class ReportTests(unittest.TestCase):
         self.fail_first()
         prior=self.results[0]
         prior["validation"]["pytest_details"]=[dict(iteration=1,status="FAILED",reasons=["failure"],cases=[dict(name="confirmed_case",outcome="failure")])]
-        self.results[0]=reconcile(prior,self.plan["jobs"][0],[prior],[])[0]
+        identity={k:prior[k] for k in ("result_version","test_id","job_id","runner_commit","target_commit","plan_sha256","run_id","run_attempt","os","http_schema")}
+        self.results[0]=reconcile(identity,self.plan["jobs"][0],[prior],[])[0]
+        self.assertNotIn("validation",self.results[0])
         report=self.report()
         self.assertEqual(report["status"],"ERROR")
         self.assertTrue(any(v.get("testcase",{}).get("name")=="confirmed_case" for v in report["violations"]))

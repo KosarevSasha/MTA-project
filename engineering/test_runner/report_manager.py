@@ -121,6 +121,12 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                 any(not isinstance(v,dict) or v.get("status") not in CHECK_STATES or
                     not isinstance(v.get("reason"),str) or not v["reason"].strip() for v in summary.values())):
                 summary=check_summary(job,records if not problems else [])
+            if len(records)==1 and not problems and records[0].get("status") in ("PASSED","FAILED"):
+                confirmed=check_summary(job,records)
+                if any(summary[k]["status"]!=confirmed[k]["status"] for k in job["checks"]):
+                    row["status"]="ERROR"
+                    problems.append("check summary contradicts verified validation")
+                    summary=confirmed
             row["check_results"]=copy.deepcopy(summary)
         rows.append(row)
     artifact_ids = {}
@@ -133,6 +139,8 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                     for other in (row, artifact_ids[aid]):
                         other["status"] = "ERROR"
                         other["issues"].append("reused artifact ID")
+                        other["check_results"]={k:dict(status="ERROR",reason="ambiguous artifact association")
+                                                for k in other["check_results"]}
                 else:
                     artifact_ids[aid] = row
     violations=[]
@@ -144,7 +152,14 @@ def aggregate(plan, results, run_id, run_attempt, *, finished):
                     status=outcome["status"],reason=outcome["reason"]))
         for reason in row["issues"]:
             violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
+        evidence=list(row["records"])
         for record in row["records"]:
+            for prior in record.get("prior_records",[]):
+                if (isinstance(prior,dict) and isinstance(prior.get("artifact"),dict)
+                    and prior["artifact"].get("verified") is True
+                    and all(prior.get(k)==record.get(k) for k in ("result_version","test_id","job_id","runner_commit","target_commit","plan_sha256","run_id","run_attempt","os","http_schema"))):
+                    evidence.append(prior)
+        for record in evidence:
             for reason in record.get("verification_issues",[]):
                 violations.append(dict(job_id=row["job_id"],check=None,status="ERROR",reason=reason))
             validation=record.get("validation") or {}
