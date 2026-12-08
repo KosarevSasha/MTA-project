@@ -26,7 +26,8 @@ from engineering.test_runner.job_reconciliation import reconcile
 # Initial calibration allowlist: exact reviewed pilot target only. Expand by a reviewed
 # runner commit, never by arbitrary request parameters.
 TRUSTED_TARGETS = ("78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
-                   "86ad29a15727ea1645f2f82bde49749d930c7a4b")
+                   "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+                   "3ce98e6958581e548748ac10b30c61ae253cc418")
 
 
 def utc():
