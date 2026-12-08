@@ -317,3 +317,110 @@ def test_e92_noop_apply_semantic_check(stock_db, schema8, tmp_path, changes):
         migrate_to_nine(schema8, backup)
     assert not backup.exists()
     assert schema8.read_bytes() == before
+
+
+@pytest.fixture
+def schema10(schema8, tmp_path):
+    migrate_to_nine(schema8, tmp_path / "before9.db")
+    with closing(sqlite3.connect(schema8)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        _seed_references(conn)
+        _insert(conn, related_conflict_id=1, related_gap_id=1, notes="Original notes")
+        _insert(conn, correction_id="550e8400-e29b-41d4-a716-446655440001",
+                old_quantity=6, new_quantity=8, old_revision=1, new_revision=2)
+        conn.execute("UPDATE inventory SET quantity=8,revision=2")
+    backup = tmp_path / "before10.db"
+    assert migrations.apply_pending(schema8, backup) == [10]
+    assert migrations.inspect(schema8) == 10
+    assert migrations.inspect(backup) == 9
+    return schema8, backup
+
+
+def test_f04_preservation(schema10, tmp_path):
+    path, backup = schema10
+    with closing(sqlite3.connect(path)) as conn, closing(sqlite3.connect(backup)) as saved:
+        assert capture(conn) == capture(saved)
+        assert migrations._ledger(conn)[:-1] == migrations._ledger(saved)
+        assert migrations._sequences(conn) == migrations._sequences(saved)
+        assert conn.execute("SELECT COUNT(*) FROM stock_corrections").fetchone() == (2,)
+        assert conn.execute("SELECT wr FROM pragma_table_list WHERE name='stock_corrections'").fetchone() == (1,)
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert migrations.apply_pending(path, tmp_path / "unused10.db") == []
+    assert not (tmp_path / "unused10.db").exists()
+
+
+@pytest.mark.parametrize("recursive", [0, 1])
+@pytest.mark.parametrize("foreign_keys", [0, 1])
+@pytest.mark.parametrize("alias", ["rowid", "_rowid_", "oid"])
+def test_f04_rowid_blocked(schema10, recursive, foreign_keys, alias):
+    path, _ = schema10
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(f"PRAGMA recursive_triggers={recursive}")
+        conn.execute(f"PRAGMA foreign_keys={foreign_keys}")
+        before = capture(conn)
+        with pytest.raises(sqlite3.OperationalError, match="no column named"), conn:
+            conn.execute(
+                f"INSERT OR REPLACE INTO stock_corrections({alias},correction_id) VALUES (?,?)",
+                (1, "550e8400-e29b-41d4-a716-446655440002"),
+            )
+        assert capture(conn) == before
+
+
+@pytest.mark.parametrize("recursive", [0, 1])
+@pytest.mark.parametrize("sql", [
+    "UPDATE stock_corrections SET notes='changed'",
+    "DELETE FROM stock_corrections",
+    "INSERT OR REPLACE INTO stock_corrections SELECT * FROM stock_corrections",
+    "INSERT OR IGNORE INTO stock_corrections SELECT * FROM stock_corrections",
+    "UPDATE event_conflicts SET conflict_id=3",
+    "DELETE FROM event_conflicts",
+    "INSERT OR REPLACE INTO event_conflicts SELECT * FROM event_conflicts",
+    "UPDATE event_sequence_gaps SET gap_id=3",
+    "DELETE FROM event_sequence_gaps",
+])
+def test_f04_preserved_guards(schema10, recursive, sql):
+    path, _ = schema10
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(f"PRAGMA recursive_triggers={recursive}")
+        conn.execute("PRAGMA foreign_keys=OFF")
+        before = capture(conn)
+        with pytest.raises(sqlite3.IntegrityError), conn:
+            conn.execute(sql)
+        assert capture(conn) == before
+
+
+@pytest.mark.parametrize("phase", ["ddl", "commit"])
+def test_f04_transaction_failure(schema8, tmp_path, monkeypatch, phase):
+    migrate_to_nine(schema8, tmp_path / "before9.db")
+    with closing(sqlite3.connect(schema8)) as conn, conn:
+        _insert(conn)
+    def snapshot(path):
+        with closing(sqlite3.connect(path)) as conn:
+            return capture(conn), migrations._ledger(conn), migrations._schema(conn), migrations._sequences(conn)
+
+    before = snapshot(schema8)
+    original = migrations._apply_one
+
+    def apply(conn, migration, *args):
+        if phase == "ddl":
+            migrations._execute_script(conn, migration.sql.split("ALTER TABLE stock_corrections_new", 1)[0])
+            raise sqlite3.OperationalError("Injected rebuild interruption")
+        original(conn, migration, *args)
+
+        def authorizer(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_TRANSACTION and arg1 == "COMMIT":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        conn.set_authorizer(authorizer)
+
+    monkeypatch.setattr(migrations, "_apply_one", apply)
+    backup = tmp_path / "failed10.db"
+    with pytest.raises(sqlite3.DatabaseError):
+        migrations.apply_pending(schema8, backup)
+    assert migrations.inspect(schema8) == migrations.inspect(backup) == 9
+    assert snapshot(schema8) == snapshot(backup) == before
+    monkeypatch.setattr(migrations, "_apply_one", original)
+    assert migrations.apply_pending(schema8, tmp_path / "retry10.db") == [10]
+    assert migrations.inspect(schema8) == 10
