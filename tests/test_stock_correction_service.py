@@ -233,6 +233,7 @@ def test_clock_and_aba(db):
     assert snap(db) == before
     result = sc.apply_correction(auth(db), replace(REQUEST, expected_revision=2))
     assert result.status == "applied"
+    assert result.record is not None
     assert result.record.applied_at == NOW
     assert stock(db) == (4, 3, LATER)
 

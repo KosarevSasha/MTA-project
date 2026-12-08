@@ -2,7 +2,7 @@
 
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -165,7 +165,7 @@ def _identity(path: Path) -> tuple[int, int]:
 
 
 @contextmanager
-def _transaction(target: AuthorizedTarget, *, write: bool) -> Iterator[sqlite3.Cursor]:
+def _transaction(target: AuthorizedTarget, *, write: bool) -> Generator[sqlite3.Cursor]:
     path = target.path.resolve(strict=True)
     identity = _identity(path)
     mode = "rw" if write else "ro"
