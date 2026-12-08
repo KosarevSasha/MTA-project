@@ -1,0 +1,35 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-027",
+  "created_at": "2026-12-08T05:07:24.485Z",
+  "description": "FINAL-05.7 concluding L4 RELEASE regression after MTR-F07 correction; unchanged acceptance criteria",
+  "target_commit": "86ad29a15727ea1645f2f82bde49749d930c7a4b",
+  "development_stage": "FINAL-05.7",
+  "level": "L4",
+  "profile": "RELEASE",
+  "environments": [
+    "ubuntu-26.04",
+    "windows-2025"
+  ],
+  "schemas": [
+    6,
+    8
+  ],
+  "checks": [
+    "ruff",
+    "ty",
+    "pytest",
+    "wheel_smoke"
+  ],
+  "acceptance": {
+    "expected_tests": 605,
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 4
+  },
+  "parent_test_id": "MTR-INT-026"
+}
