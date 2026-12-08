@@ -14,3 +14,5 @@
 008_fault_chronology.sql
 009_stock_corrections.schema.sql
 009_stock_corrections.sql
+010_stock_corrections_hardening.schema.sql
+010_stock_corrections_hardening.sql

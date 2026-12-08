@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException, Request
-from schema_fixtures import migrate_to_eight, migrate_to_seven, migrate_to_six
+from schema_fixtures import migrate_to_eight, migrate_to_nine, migrate_to_seven, migrate_to_six
 
 from mta_project.api.v1 import require_operational_schema
 from mta_project.maintenance.migrations import (
@@ -225,7 +225,17 @@ def test_e92_schema9_startup_blocked(tmp_path, monkeypatch):
     path = tmp_path / "operational.db"
     _legacy(path)
     apply_baseline(path, tmp_path / "baseline.db")
-    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8, 9]
+    assert migrate_to_nine(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8, 9]
+    before = path.read_bytes()
+    _check_startup(path, monkeypatch, ready=False)
+    assert path.read_bytes() == before
+
+
+def test_e9_f04_schema10_startup_blocked(tmp_path, monkeypatch):
+    path = tmp_path / "operational.db"
+    _legacy(path)
+    apply_baseline(path, tmp_path / "baseline.db")
+    assert apply_pending(path, tmp_path / "before.db") == [2, 3, 4, 5, 6, 7, 8, 9, 10]
     before = path.read_bytes()
     _check_startup(path, monkeypatch, ready=False)
     assert path.read_bytes() == before

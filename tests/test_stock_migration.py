@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from schema_fixtures import migrate_to_eight
+from schema_fixtures import migrate_to_eight, migrate_to_nine
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture, differences
@@ -31,7 +31,7 @@ def schema8(tmp_path):
 
 @pytest.fixture
 def stock_db(schema8, tmp_path):
-    assert migrations.apply_pending(schema8, tmp_path / "before9.db") == [9]
+    assert migrate_to_nine(schema8, tmp_path / "before9.db") == [9]
     with closing(sqlite3.connect(schema8)) as conn:
         conn.execute("PRAGMA foreign_keys=ON")
         yield conn
@@ -65,7 +65,7 @@ def test_e92_preservation(schema8, tmp_path):
         before = capture(conn)
         ledger = migrations._ledger(conn)
     backup = tmp_path / "before9.db"
-    assert migrations.apply_pending(schema8, backup) == [9]
+    assert migrate_to_nine(schema8, backup) == [9]
     assert migrations.inspect(schema8) == 9
     assert migrations.inspect(backup) == 8
     with closing(sqlite3.connect(schema8)) as conn:
@@ -75,7 +75,7 @@ def test_e92_preservation(schema8, tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM stock_corrections").fetchone() == (0,)
     with closing(sqlite3.connect(backup)) as conn:
         assert capture(conn) == before
-    assert migrations.apply_pending(schema8, tmp_path / "unused.db") == []
+    assert migrate_to_nine(schema8, tmp_path / "unused.db") == []
     assert not (tmp_path / "unused.db").exists()
 
 
@@ -85,7 +85,7 @@ def test_e92_invalid_legacy_stock(schema8, tmp_path, quantity):
         conn.execute("UPDATE inventory SET quantity=?", (quantity,))
     backup = tmp_path / "failed9.db"
     with pytest.raises(migrations.MigrationError, match="Invalid historical inventory"):
-        migrations.apply_pending(schema8, backup)
+        migrate_to_nine(schema8, backup)
     assert migrations.inspect(schema8) == migrations.inspect(backup) == 8
 
 
@@ -130,7 +130,7 @@ def test_e92_backfill_rollback(schema8, tmp_path, monkeypatch):
     monkeypatch.setattr(migrations, "_validate_stock_backfill", fail)
     backup = tmp_path / "failed9.db"
     with pytest.raises(migrations.MigrationError, match="Injected stock"):
-        migrations.apply_pending(schema8, backup)
+        migrate_to_nine(schema8, backup)
     assert migrations.inspect(schema8) == migrations.inspect(backup) == 8
     with closing(sqlite3.connect(schema8)) as conn, closing(sqlite3.connect(backup)) as saved:
         assert capture(conn) == capture(saved)
@@ -181,11 +181,11 @@ def test_e92_transaction_failure(schema8, tmp_path, monkeypatch, phase):
     monkeypatch.setattr(migrations, "_apply_one", apply)
     backup = tmp_path / "failed9.db"
     with pytest.raises(sqlite3.DatabaseError):
-        migrations.apply_pending(schema8, backup)
+        migrate_to_nine(schema8, backup)
     assert migrations.inspect(schema8) == migrations.inspect(backup) == 8
     assert snapshot(schema8) == snapshot(backup) == before
     monkeypatch.setattr(migrations, "_apply_one", original)
-    assert migrations.apply_pending(schema8, tmp_path / "retry9.db") == [9]
+    assert migrate_to_nine(schema8, tmp_path / "retry9.db") == [9]
     assert migrations.inspect(schema8) == 9
 
 
@@ -228,7 +228,7 @@ def test_e92_populated_inspection_and_repeat(stock_db, schema8, tmp_path):
         stock_db.execute("UPDATE event_conflicts SET occurrence_count=2,status='UNDER_REVIEW'")
     before = capture(stock_db)
     assert migrations.inspect(schema8) == 9
-    assert migrations.apply_pending(schema8, tmp_path / "unused9.db") == []
+    assert migrate_to_nine(schema8, tmp_path / "unused9.db") == []
     assert not (tmp_path / "unused9.db").exists()
     assert capture(stock_db) == before
 
@@ -314,6 +314,6 @@ def test_e92_noop_apply_semantic_check(stock_db, schema8, tmp_path, changes):
     with pytest.raises(migrations.MigrationError, match="Invalid stock correction metadata"):
         migrations.inspect(schema8)
     with pytest.raises(migrations.MigrationError, match="Invalid stock correction metadata"):
-        migrations.apply_pending(schema8, backup)
+        migrate_to_nine(schema8, backup)
     assert not backup.exists()
     assert schema8.read_bytes() == before

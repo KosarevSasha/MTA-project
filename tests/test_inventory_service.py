@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 from fastapi import HTTPException
-from schema_fixtures import migrate_to_eight, migrate_to_seven, migrate_to_six
+from schema_fixtures import migrate_to_eight, migrate_to_nine, migrate_to_seven, migrate_to_six
 
 from mta_project.maintenance import migrations
 from mta_project.maintenance.integrity import capture
@@ -44,7 +44,7 @@ def make_db(tmp_path):
             migrate = {6: migrate_to_six, 7: migrate_to_seven, 8: migrate_to_eight}[version]
             migrate(path, tmp_path / "before.db")
         elif version == 9:
-            migrations.apply_pending(path, tmp_path / "before.db")
+            migrate_to_nine(path, tmp_path / "before.db")
         assert migrations.inspect(path) == version
         return path
     return make

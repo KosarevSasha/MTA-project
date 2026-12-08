@@ -591,6 +591,10 @@ def _apply_one(conn: sqlite3.Connection, migration: Migration,
         _validate_gap_progress(conn)
         _validate_fault_chronology(conn)
         _validate_stock_backfill(conn)
+    if migration.version == 10 and migration.name == "stock_corrections_hardening":
+        _validate_gap_progress(conn)
+        _validate_fault_chronology(conn)
+        _validate_stock_schema(conn)
     _verify_preservation(conn, before)
     if _ledger(conn) != ledger_before:
         raise MigrationError("Migration ledger changed")

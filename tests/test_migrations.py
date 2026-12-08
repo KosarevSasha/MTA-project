@@ -709,10 +709,10 @@ def test_packaged_conflict_migration_preserves_history(historical, tmp_path):
         ledger = conn.execute("SELECT * FROM schema_migrations").fetchall()
         sequences = conn.execute("SELECT * FROM sqlite_sequence ORDER BY name").fetchall()
     backup = tmp_path / "before-v2.db"
-    assert plan(historical) == [2, 3, 4, 5, 6, 7, 8, 9]
-    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7, 8, 9]
+    assert plan(historical) == [2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert apply_pending(historical, backup) == [2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert inspect(backup) == 1
-    assert inspect(historical) == 9
+    assert inspect(historical) == 10
     with closing(sqlite3.connect(historical)) as conn:
         assert not differences(conn, before)
         after = capture(conn)
@@ -975,7 +975,7 @@ def test_e77c_schema6_migration_preserves_history(historical, tmp_path, status):
     root = tmp_path / "schema5_resources"
     shutil.copytree(RESOURCE_ROOT, root)
     directory = root / "migrations" / "operational"
-    for version in ("006", "007", "008", "009"):
+    for version in ("006", "007", "008", "009", "010"):
         for script in directory.glob(f"{version}_*.sql"):
             script.unlink()
     apply_baseline(historical, tmp_path / "baseline.db", root=root)

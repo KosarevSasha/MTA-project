@@ -25,3 +25,7 @@ def migrate_to_seven(path: Path, backup: Path) -> list[int]:
 
 def migrate_to_eight(path: Path, backup: Path) -> list[int]:
     return _migrate_to(path, backup, 8)
+
+
+def migrate_to_nine(path: Path, backup: Path) -> list[int]:
+    return _migrate_to(path, backup, 9)
