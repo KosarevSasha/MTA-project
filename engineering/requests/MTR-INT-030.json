@@ -1,0 +1,35 @@
+{
+  "request_version": 1,
+  "test_id": "MTR-INT-030",
+  "created_at": "2026-12-08T06:28:23Z",
+  "description": "E9.2 E9-F01 correction iteration 1: unchanged L4 RELEASE regression after Ruff C408 fix",
+  "target_commit": "5d5d96473c4971a432a4e3f6073fe5567d251ee7",
+  "development_stage": "E9.2",
+  "level": "L4",
+  "profile": "RELEASE",
+  "environments": [
+    "ubuntu-26.04",
+    "windows-2025"
+  ],
+  "schemas": [
+    6,
+    8
+  ],
+  "checks": [
+    "ruff",
+    "ty",
+    "pytest",
+    "wheel_smoke"
+  ],
+  "acceptance": {
+    "expected_tests": 633,
+    "max_failures": 0,
+    "max_errors": 0,
+    "max_skipped": 0
+  },
+  "limits": {
+    "timeout_minutes": 20,
+    "max_parallel_jobs": 4
+  },
+  "parent_test_id": "MTR-INT-029"
+}
