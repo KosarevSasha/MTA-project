@@ -1,0 +1,3 @@
+# E9.3.3 — IS-01 implementation
+
+Standalone Inventory Service; no Event Service integration yet. SC46–SC52 implemented with frozen before/after records, relative and schema-9 absolute operations, CAS predicates including timestamp, strict integer checks and nonregressing time. Layout detection uses inventory columns; isolated schema 7 remains usable internally, not admitted for HTTP. Caller must hold BEGIN IMMEDIATE; in_transaction only detects missing transaction. Error codes are internal and will be mapped by Event Service/Correction Service. 44 new tests expected (12+5+1+8+7+2+3+2+1+1+2 = 44), total 758 per environment. No migration, API or PROD changes. Acceptance pending MTR.
