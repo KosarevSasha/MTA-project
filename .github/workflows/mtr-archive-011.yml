@@ -1,0 +1,19 @@
+name: MTR INT-033 and INT-034 independent archive verification
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-archive-011.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m engineering.calibration.archive_export_011
+        env:
+          MTR_READ_TOKEN: ${{ github.token }}
