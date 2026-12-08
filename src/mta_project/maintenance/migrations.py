@@ -539,6 +539,10 @@ def _apply_pending(path: Path, backup: Path, *, root: Path,
             version = _version(conn, scripts, migrations)
             _integrity(conn)
             _validate_sequences(conn)
+            if version >= 9:
+                _validate_gap_progress(conn)
+                _validate_fault_chronology(conn)
+                _validate_stock_schema(conn)
         if version == 0:
             raise MigrationError("Register BASELINE before applying migrations")
         for migration in migrations[version - BASELINE_VERSION:]:

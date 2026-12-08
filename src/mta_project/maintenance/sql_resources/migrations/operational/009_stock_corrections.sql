@@ -70,9 +70,11 @@ END;
 
 -- A referenced conflict must retain its identity; normal status updates remain allowed.
 CREATE TRIGGER stock_corrections_conflict_identity_guard
-BEFORE UPDATE OF conflict_id, device_id ON event_conflicts
-WHEN (NEW.conflict_id IS NOT OLD.conflict_id OR NEW.device_id IS NOT OLD.device_id)
-AND EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=OLD.conflict_id)
+BEFORE UPDATE ON event_conflicts
+WHEN ((NEW.conflict_id IS NOT OLD.conflict_id OR NEW.device_id IS NOT OLD.device_id)
+AND EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=OLD.conflict_id))
+OR (NEW.conflict_id IS NOT OLD.conflict_id
+AND EXISTS (SELECT 1 FROM stock_corrections WHERE related_conflict_id=NEW.conflict_id))
 BEGIN
     SELECT RAISE(ABORT, 'Referenced conflict identity is immutable');
 END;

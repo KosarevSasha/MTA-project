@@ -239,3 +239,81 @@ def test_e92_revision_overflow(stock_db):
     with pytest.raises(sqlite3.IntegrityError), stock_db:
         stock_db.execute("UPDATE inventory SET revision=revision+1,quantity=6")
     assert stock_db.execute("SELECT quantity,revision FROM inventory").fetchone() == (7, 2**63 - 1)
+
+
+@pytest.mark.parametrize("foreign_keys", [0, 1])
+@pytest.mark.parametrize("recursive_triggers", [0, 1])
+@pytest.mark.parametrize("alias", ["conflict_id", "rowid", "_rowid_", "oid"])
+@pytest.mark.parametrize("operation", ["move", "replace"])
+def test_e92_f02_conflict_identity_alias(stock_db, foreign_keys, recursive_triggers, alias, operation):
+    with stock_db:
+        _seed_references(stock_db)
+        stock_db.execute(
+            "INSERT INTO event_conflicts(conflict_id,device_id,conflict_type,event_id,original_event_id,"
+            "original_payload,incoming_payload,conflict_hash,first_seen_at,last_seen_at) "
+            "SELECT 2,'MTA-002',conflict_type,event_id,original_event_id,"
+            "original_payload,incoming_payload,conflict_hash,first_seen_at,last_seen_at "
+            "FROM event_conflicts WHERE conflict_id=1"
+        )
+        _insert(stock_db, related_conflict_id=1)
+    stock_db.execute(f"PRAGMA foreign_keys={foreign_keys}")
+    stock_db.execute(f"PRAGMA recursive_triggers={recursive_triggers}")
+    before = capture(stock_db)
+    sql = (
+        f"UPDATE event_conflicts SET {alias}=3 WHERE conflict_id=1"
+        if operation == "move"
+        else f"UPDATE OR REPLACE event_conflicts SET {alias}=1 WHERE conflict_id=2"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="Referenced conflict identity"), stock_db:
+        stock_db.execute(sql)
+    assert capture(stock_db) == before
+
+
+@pytest.mark.parametrize("foreign_keys", [0, 1])
+@pytest.mark.parametrize("recursive_triggers", [0, 1])
+@pytest.mark.parametrize("alias", ["rowid", "_rowid_", "oid"])
+@pytest.mark.parametrize("operation", ["move", "replace"])
+def test_e92_gap_identity_alias(stock_db, foreign_keys, recursive_triggers, alias, operation):
+    with stock_db:
+        _seed_references(stock_db)
+        event_id = "MTA-002-E0000000003"
+        stock_db.execute(
+            "INSERT INTO events(event_id,device_id,event_type,created_at,data,api_version,"
+            "event_seq,boot_id,boot_seq,uptime_ms,device_time) "
+            "VALUES (?,'MTA-002','LOAD',?,'{}',2,3,?,1,0,?)",
+            (event_id, STAMP, "a" * 32, STAMP),
+        )
+        stock_db.execute(
+            "INSERT INTO event_sequence_gaps(gap_id,device_id,seq_from,seq_to,detected_at,detected_by_event_id) "
+            "VALUES (2,'MTA-002',1,2,?,?)", (STAMP, event_id),
+        )
+        _insert(stock_db, related_gap_id=1)
+    stock_db.execute(f"PRAGMA foreign_keys={foreign_keys}")
+    stock_db.execute(f"PRAGMA recursive_triggers={recursive_triggers}")
+    before = capture(stock_db)
+    sql = (
+        f"UPDATE event_sequence_gaps SET {alias}=3 WHERE gap_id=1"
+        if operation == "move"
+        else f"UPDATE OR REPLACE event_sequence_gaps SET {alias}=1 WHERE gap_id=2"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="Gap identity is immutable"), stock_db:
+        stock_db.execute(sql)
+    assert capture(stock_db) == before
+
+
+@pytest.mark.parametrize("changes", [
+    {"applied_at": "2026-02-30T05:00:00.000000Z"},
+    {"reason": "\u2003"},
+    {"operator_id": "\u2003"},
+])
+def test_e92_noop_apply_semantic_check(stock_db, schema8, tmp_path, changes):
+    with stock_db:
+        _insert(stock_db, **changes)
+    before = schema8.read_bytes()
+    backup = tmp_path / "unused-invalid.db"
+    with pytest.raises(migrations.MigrationError, match="Invalid stock correction metadata"):
+        migrations.inspect(schema8)
+    with pytest.raises(migrations.MigrationError, match="Invalid stock correction metadata"):
+        migrations.apply_pending(schema8, backup)
+    assert not backup.exists()
+    assert schema8.read_bytes() == before
