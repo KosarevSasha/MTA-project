@@ -36,7 +36,8 @@ TRUSTED_TARGETS = ("78e1cff49ebe36be0cf3fb45ef08d11cd5236fe9",
                    "0b3a02f58879523b192768304362d66ac25e7f27",
                    "40078e237bd1b54c07ef35da78a3da2cb6c06500",
                    "8a776ed0d0e48d5c99a1fc703f67d0a5fc26c3a7",
-                   "32a6b244a396b8e5a57a3c67bcab1a60d02562d7")
+                   "32a6b244a396b8e5a57a3c67bcab1a60d02562d7",
+                   "d349f6a711e77b65b3e705280a76399810f4ed09")
 
 
 def utc():
