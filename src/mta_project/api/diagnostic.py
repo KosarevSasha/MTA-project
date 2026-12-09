@@ -10,7 +10,11 @@ from starlette.concurrency import run_in_threadpool
 from mta_project.auth import require_device_key
 from mta_project.services.diagnostic_protocol import MAX_BODY, decode_batch
 from mta_project.services.event_normalizer import parse_json
-from mta_project.storage.diagnostic import DiagnosticConflict, DiagnosticStorageError, DiagnosticStore
+from mta_project.storage.diagnostic import (
+    DiagnosticConflict,
+    DiagnosticStorageError,
+    DiagnosticStore,
+)
 from mta_project.storage.operational import get_db_path
 
 logger = logging.getLogger(__name__)
@@ -50,7 +54,7 @@ async def receive_diagnostics(request: Request):
     try:
         document = parse_json(bytes(raw).decode("utf-8"))
         if not isinstance(document, dict) or not isinstance(document.get("device_id"), str):
-            raise ValueError("Invalid envelope")
+            raise TypeError("Invalid envelope")
     except (ValueError, TypeError, RecursionError, OverflowError) as error:
         raise HTTPException(400, "Invalid diagnostic packet") from error
     require_device_key(document["device_id"], request.headers.get("x-mta-key"))

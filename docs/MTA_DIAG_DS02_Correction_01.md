@@ -1,0 +1,1 @@
+Run 48278540997 FAILED, 40 s, 74/74 pytest and ty passed. DIAG-F03: I001 (3 imports); DIAG-F04: TRY004 (1 invalid envelope type); DIAG-F05: SIM905 (12 constant splits). Correct imports, exception type and literal lists without changing allowlists, API responses or tests. Closure pending repeat pilot. Original evidence retained in Actions. No deployment.

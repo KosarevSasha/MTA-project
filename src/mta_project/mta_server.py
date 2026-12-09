@@ -10,7 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from mta_project.api.diagnostic import configure_diagnostics, router as diagnostic_router
+from mta_project.api.diagnostic import configure_diagnostics
+from mta_project.api.diagnostic import router as diagnostic_router
 from mta_project.api.v1 import router as v1_router
 from mta_project.api.web import router as web_router
 from mta_project.config import get_listen_host, get_listen_port, load_env_file

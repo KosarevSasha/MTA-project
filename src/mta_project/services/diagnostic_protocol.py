@@ -2,22 +2,139 @@
 import re
 from uuid import UUID
 
-from mta_project.storage.diagnostic import DiagnosticBatch, DiagnosticEvent, DiagnosticSnapshot
+from mta_project.storage.diagnostic import (
+    DiagnosticBatch,
+    DiagnosticEvent,
+    DiagnosticSnapshot,
+)
 from mta_project.time_utils import normalize_calendar_time
 
 MAX_BODY = 32768
 MAX_INT = 2**63 - 1
-STATES = frozenset("IDLE WAIT_PAYMENT DISPENSING SUCCESS EMPTY SERVICE SERVICE_DISPENSING WAIT_CLEAR_DISPENSER WAIT_SHUTTER_CLOSE ERROR".split())
-PM_STATES = frozenset("IDLE STARTING WAIT_RESULT WAIT_DISPENSE FINISHING".split())
-SOURCES = frozenset("SYSTEM STATE INPUT OUTPUT TIMER PAYMENT UART EVENT STOCK NVS NETWORK DIAGNOSTICS SERVICE".split())
-LEVELS = frozenset("DEBUG INFO WARN ERROR".split())
-COMMANDS = frozenset("NONE START_PICTURE VEND_REQUEST READ_CARD VEND_REPORT CANCEL_LAST_TRANSACTION CANCEL_READ_CARD FINAL_PICTURE".split())
-INPUTS = frozenset("WANT_BUTTON MANUAL_DISPENSE SERVICE_DOOR SHUTTER CAN_EXIT NEXT_CAN TRAY".split())
-OUTPUTS = frozenset("MOTOR REFUND BUZZER WANT_WINDOW ARROW WANT_BUTTON_LED READY DISPENSE TAKE EMPTY ERROR".split())
-TIMERS = frozenset("ACK CARD_RESULT AUTH_RESULT DISPENSE_TIMEOUT EMPTY_CHECK_TIMEOUT SHUTTER_RECOVERY_TIMEOUT SESSION_RECOVERY_TIMEOUT TRAY_RECHECK_TIMEOUT SERVICE_DISPENSE_TIMEOUT MANUAL_HOLD".split())
-PM_EVENTS = frozenset("PAYMENT_STARTED PAYMENT_APPROVED PAYMENT_NO_CARD PAYMENT_DECLINED SALE_REPORTED REFUND_REQUEST_ACCEPTED PAYMENT_CYCLE_FINISHED PAYMENT_ERROR".split())
-PM_ERRORS = frozenset("NONE BAD_ARGUMENT BUSY ACK_TIMEOUT RESULT_TIMEOUT AUTH_TIMEOUT DISPLAY_ACK_TIMEOUT PROTOCOL REBOOT UNKNOWN_RESULT".split())
-RESET_REASONS = frozenset("UNKNOWN POWERON EXT SW PANIC INT_WDT TASK_WDT WDT DEEPSLEEP BROWNOUT SDIO USB JTAG EFUSE PWR_GLITCH CPU_LOCKUP".split())
+STATES = frozenset([
+    "IDLE",
+    "WAIT_PAYMENT",
+    "DISPENSING",
+    "SUCCESS",
+    "EMPTY",
+    "SERVICE",
+    "SERVICE_DISPENSING",
+    "WAIT_CLEAR_DISPENSER",
+    "WAIT_SHUTTER_CLOSE",
+    "ERROR",
+])
+PM_STATES = frozenset([
+    "IDLE",
+    "STARTING",
+    "WAIT_RESULT",
+    "WAIT_DISPENSE",
+    "FINISHING",
+])
+SOURCES = frozenset([
+    "SYSTEM",
+    "STATE",
+    "INPUT",
+    "OUTPUT",
+    "TIMER",
+    "PAYMENT",
+    "UART",
+    "EVENT",
+    "STOCK",
+    "NVS",
+    "NETWORK",
+    "DIAGNOSTICS",
+    "SERVICE",
+])
+LEVELS = frozenset([
+    "DEBUG",
+    "INFO",
+    "WARN",
+    "ERROR",
+])
+COMMANDS = frozenset([
+    "NONE",
+    "START_PICTURE",
+    "VEND_REQUEST",
+    "READ_CARD",
+    "VEND_REPORT",
+    "CANCEL_LAST_TRANSACTION",
+    "CANCEL_READ_CARD",
+    "FINAL_PICTURE",
+])
+INPUTS = frozenset([
+    "WANT_BUTTON",
+    "MANUAL_DISPENSE",
+    "SERVICE_DOOR",
+    "SHUTTER",
+    "CAN_EXIT",
+    "NEXT_CAN",
+    "TRAY",
+])
+OUTPUTS = frozenset([
+    "MOTOR",
+    "REFUND",
+    "BUZZER",
+    "WANT_WINDOW",
+    "ARROW",
+    "WANT_BUTTON_LED",
+    "READY",
+    "DISPENSE",
+    "TAKE",
+    "EMPTY",
+    "ERROR",
+])
+TIMERS = frozenset([
+    "ACK",
+    "CARD_RESULT",
+    "AUTH_RESULT",
+    "DISPENSE_TIMEOUT",
+    "EMPTY_CHECK_TIMEOUT",
+    "SHUTTER_RECOVERY_TIMEOUT",
+    "SESSION_RECOVERY_TIMEOUT",
+    "TRAY_RECHECK_TIMEOUT",
+    "SERVICE_DISPENSE_TIMEOUT",
+    "MANUAL_HOLD",
+])
+PM_EVENTS = frozenset([
+    "PAYMENT_STARTED",
+    "PAYMENT_APPROVED",
+    "PAYMENT_NO_CARD",
+    "PAYMENT_DECLINED",
+    "SALE_REPORTED",
+    "REFUND_REQUEST_ACCEPTED",
+    "PAYMENT_CYCLE_FINISHED",
+    "PAYMENT_ERROR",
+])
+PM_ERRORS = frozenset([
+    "NONE",
+    "BAD_ARGUMENT",
+    "BUSY",
+    "ACK_TIMEOUT",
+    "RESULT_TIMEOUT",
+    "AUTH_TIMEOUT",
+    "DISPLAY_ACK_TIMEOUT",
+    "PROTOCOL",
+    "REBOOT",
+    "UNKNOWN_RESULT",
+])
+RESET_REASONS = frozenset([
+    "UNKNOWN",
+    "POWERON",
+    "EXT",
+    "SW",
+    "PANIC",
+    "INT_WDT",
+    "TASK_WDT",
+    "WDT",
+    "DEEPSLEEP",
+    "BROWNOUT",
+    "SDIO",
+    "USB",
+    "JTAG",
+    "EFUSE",
+    "PWR_GLITCH",
+    "CPU_LOCKUP",
+])
 
 
 def obj(value, required, optional=()):
@@ -74,15 +191,35 @@ def gpio(value):
     return fields(value, {key: boolean for key in INPUTS | OUTPUTS})
 
 
-COUNTERS = (
-    "uart_good_frames uart_bad_crc uart_discarded_bytes uart_raw_rx_bytes "
-    "uart_ack_frames uart_card_frames uart_auth_frames uart_other_frames "
-    "uart_invalid_length uart_partial_timeout uart_hw_break uart_hw_buffer_full "
-    "uart_hw_fifo_overflow uart_hw_frame uart_hw_parity uart_peak_rx_pending "
-    "pm_max_poll_gap_ms pm_max_update_us free_ram_bytes nvs_used_entries "
-    "nvs_free_entries nvs_total_entries fifo_count fifo_sequence local_stock "
-    "diagnostic_buffer_count diagnostic_dropped_events"
-).split()
+COUNTERS = [
+    "uart_good_frames",
+    "uart_bad_crc",
+    "uart_discarded_bytes",
+    "uart_raw_rx_bytes",
+    "uart_ack_frames",
+    "uart_card_frames",
+    "uart_auth_frames",
+    "uart_other_frames",
+    "uart_invalid_length",
+    "uart_partial_timeout",
+    "uart_hw_break",
+    "uart_hw_buffer_full",
+    "uart_hw_fifo_overflow",
+    "uart_hw_frame",
+    "uart_hw_parity",
+    "uart_peak_rx_pending",
+    "pm_max_poll_gap_ms",
+    "pm_max_update_us",
+    "free_ram_bytes",
+    "nvs_used_entries",
+    "nvs_free_entries",
+    "nvs_total_entries",
+    "fifo_count",
+    "fifo_sequence",
+    "local_stock",
+    "diagnostic_buffer_count",
+    "diagnostic_dropped_events",
+]
 SNAPSHOT = {key: nullable(integer) for key in COUNTERS} | {
     "state": lambda v: enum(v, STATES),
     "payment_state": lambda v: enum(v, PM_STATES),
