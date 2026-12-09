@@ -1,6 +1,7 @@
 """Targeted DS-04 pilot, not MTR L4 acceptance."""
 import argparse
 import json
+import os
 import platform
 import sqlite3
 import subprocess
@@ -8,6 +9,11 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+os.environ["PYTHONUTF8"] = "1"
+os.environ["PYTHONIOENCODING"] = "utf-8:backslashreplace"
 
 p = argparse.ArgumentParser()
 p.add_argument("--output", type=Path, required=True)
@@ -52,7 +58,7 @@ def run(name, args):
 try:
     xml = out / "pytest.xml"
     test = run("pytest", ["pytest", "-vv", "-o", "faulthandler_timeout=30", files[1], files[5], files[7], files[9], "--junitxml=" + str(xml)])
-    if test and xml.exists():
+    if xml.exists() and not report["checks"]["pytest"]["timeout"]:
         root = ET.parse(xml).getroot()
         suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
         counts = {k: sum(int(s.get(k, "0")) for s in suites)
