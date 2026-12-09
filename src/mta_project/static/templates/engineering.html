@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MTA Engineering Monitor</title>
+  <link rel="stylesheet" href="/static/engineering.css">
+  <script src="/static/engineering.js" defer></script>
+</head>
+<body><main>
+<header><div><h1>MTA Engineering Monitor</h1><p>Удалённая диагностика · Только чтение</p></div><a href="/monitor">Коммерческий монитор</a></header>
+<section class="toolbar" aria-label="Выбор устройства и загрузки">
+<label>Устройство <input id="device" value="MTA-001" maxlength="32" pattern="[A-Za-z0-9_.-]+"></label>
+<button id="apply-device" type="button">Открыть</button>
+<label>Загрузка ESP32 <select id="boot"><option value="">Последняя впервые наблюдавшаяся</option></select></label>
+<button id="older" type="button" disabled>Ещё загрузки</button>
+<label><input id="auto" type="checkbox" checked> Автообновление 5 с</label>
+<button id="refresh" type="button">Обновить</button>
+</section>
+<p id="status" role="status" aria-live="polite">Подключение…</p>
+<p class="notice">Активная загрузка и связь с аппаратом не подтверждаются диагностическим снимком. Свежесть означает время получения сервером, а не время измерения. Выходы — команды, не подтверждение физического движения.</p>
+<section class="summary" aria-label="Сводка">
+<div class="card"><h2>Состояние МТА</h2><strong id="machine">—</strong><p id="freshness">Нет данных</p></div>
+<div class="card"><h2>PaymentManager</h2><strong id="payment">—</strong><p>ACK терминала не подтверждает банковское списание или возврат.</p></div>
+<div class="card"><h2>Локальный остаток ESP32</h2><strong id="local-stock">—</strong><p id="remote-stock">Серверный остаток: —</p></div>
+<div class="card"><h2>Полнота журнала</h2><strong id="gaps">—</strong><p id="drops">Потери контроллера: —</p></div>
+</section>
+<section class="card"><h2>Загрузка и снимок</h2><dl id="metadata"></dl></section>
+<section id="groups" class="groups" aria-label="Диагностические параметры"></section>
+<section class="card">
+<h2>Журнал событий</h2>
+<div class="toolbar">
+<label>Категория <select id="source"><option value="">Все</option>{% for source in sources %}<option>{{ source }}</option>{% endfor %}</select></label>
+<label>Уровень <select id="level"><option value="">Все</option>{% for level in levels %}<option>{{ level }}</option>{% endfor %}</select></label>
+<label>После seq <input id="after" value="0" inputmode="numeric" maxlength="19" size="12"></label>
+<button id="latest" type="button">Последние 100 номеров</button>
+<button id="next" type="button" disabled>Следующая страница</button>
+<button id="copy" type="button" disabled>Копировать журнал</button>
+<a id="export" aria-disabled="true">Экспорт JSON</a>
+</div>
+<p id="page-info">Нет данных</p>
+<div class="tablewrap"><table><thead><tr><th>Seq</th><th>Uptime, мс</th><th>Время события UTC</th><th>Получено UTC</th><th>Источник</th><th>Уровень</th><th>Код</th><th>Данные</th></tr></thead><tbody id="events"></tbody></table></div>
+<label for="serial">Текст журнала (выбранная страница)</label><textarea id="serial" readonly rows="6"></textarea>
+</section>
+<footer>Нет удалённых команд. Пропуски seq могут быть временными; неизвестный хвост и потери при перезагрузке не вычисляются. Экспорт ограничен страницей; для полного анализа повторно выгрузите диапазон после окончания передачи.</footer>
+</main></body></html>

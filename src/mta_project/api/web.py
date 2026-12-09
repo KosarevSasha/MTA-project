@@ -17,6 +17,7 @@ from mta_project.auth import (
     _sign_session,
     _verify_password,
 )
+from mta_project.services.diagnostic_protocol import LEVELS, SOURCES
 from mta_project.web_templates import templates
 
 router = APIRouter()
@@ -90,4 +91,22 @@ def monitor_page(request: Request):
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(
         request=request, name="monitor.html", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.get("/monitor/engineering", response_class=HTMLResponse)
+def engineering_page(request: Request):
+    if not _has_session(request):
+        return RedirectResponse("/login", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="engineering.html",
+        context={"sources": sorted(SOURCES), "levels": sorted(LEVELS)},
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                       "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
