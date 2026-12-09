@@ -258,30 +258,90 @@ def run_cases(report):
         finally:
             conn.rollback()
     MEASUREMENTS["sqlite_busy_command_seconds"] = row["duration_seconds"]
-    # Measure service transaction itself in a separate disposable fixture,
-    # via SQLite trace callback, not by treating CLI wall time as lock hold.
-    # Supplementary instrumentation is not OS authorization evidence.
+    # Measure the target connection only. Schema validation opens its own
+    # in-memory reference database; its transactions must not enter this trace.
+    # This isolated measurement uses a trusted callback, not OS auth evidence.
     from mta_project.services import stock_correction as sc
     import unittest.mock
     db = ROOT / "data/timing.db"
     seed(db)
     original_connect = sqlite3.connect
     trace = []
+    calls = []
+    bounds = {}
+    target_uri = db.as_uri() + "?mode=rw"
+
+    class TimedCursor(sqlite3.Cursor):
+        def execute(self, sql, parameters=()):
+            if sql.strip().upper() == "BEGIN IMMEDIATE":
+                bounds["begin_started"] = time.monotonic_ns()
+                result = super().execute(sql, parameters)
+                bounds["begin_returned"] = time.monotonic_ns()
+                return result
+            return super().execute(sql, parameters)
+
+    class TimedConnection(sqlite3.Connection):
+        def cursor(self, *args, **kwargs):
+            if args or kwargs:
+                raise RuntimeError("Unexpected cursor factory")
+            return super().cursor(factory=TimedCursor)
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            bounds["exit_started"] = time.monotonic_ns()
+            result = super().__exit__(exc_type, exc_value, traceback)
+            bounds["exit_returned"] = time.monotonic_ns()
+            return result
+
     def connect(*args, **kwargs):
-        connection = original_connect(*args, **kwargs)
-        connection.set_trace_callback(lambda sql: trace.append((time.monotonic(), sql)))
+        name = str(args[0] if args else kwargs.get("database", ""))
+        is_target = name == target_uri
+        calls.append({"database": name, "target": is_target})
+        if not is_target:
+            return original_connect(*args, **kwargs)
+        connection = original_connect(*args, **kwargs, factory=TimedConnection)
+        connection.set_trace_callback(lambda sql: trace.append(
+            (time.monotonic_ns(), sql.strip().upper().split(maxsplit=1)[0])))
         return connection
+
     request = sc.CorrectionRequest(CID, "MTA-001", "COLA", 7, 0, 4,
                                    "OTHER", "Timing fixture")
     with unittest.mock.patch.object(sc.sqlite3, "connect", connect):
         result = sc.apply_correction(lambda action: sc.AuthorizedTarget(
             "timing-fixture", "TEST", db), request)
-    starts = [t for t, sql in trace if sql.strip().upper() == "BEGIN IMMEDIATE"]
-    commits = [t for t, sql in trace if sql.strip().upper() == "COMMIT"]
-    timing_ok = result.status == "applied" and len(starts) == len(commits) == 1
-    MEASUREMENTS["service_begin_to_commit_trace_seconds"] = (
-        round(commits[0] - starts[0], 6) if timing_ok else None)
-    MEASUREMENTS["trace_note"] = "Uncontended SQL trace interval; includes BEGIN acquisition, excludes completion of COMMIT; not an exact lock hold duration."
+    starts = [t for t, verb in trace if verb == "BEGIN"]
+    commits = [t for t, verb in trace if verb == "COMMIT"]
+    rollbacks = [t for t, verb in trace if verb == "ROLLBACK"]
+    required = {"begin_started", "begin_returned", "exit_started", "exit_returned"}
+    timing_ok = (
+        result.status == "applied" and sum(c["target"] for c in calls) == 1
+        and len(starts) == len(commits) == 1 and not rollbacks
+        and required <= bounds.keys()
+    )
+    if timing_ok:
+        timing_ok = (bounds["begin_started"] <= starts[0] <= bounds["begin_returned"]
+                     <= bounds["exit_started"] <= commits[0] <= bounds["exit_returned"])
+    with closing(original_connect(db)) as conn:
+        persisted = conn.execute("SELECT quantity,revision FROM inventory").fetchone()
+        history_count = conn.execute("SELECT COUNT(*) FROM stock_corrections").fetchone()[0]
+    timing_ok = timing_ok and persisted == (4, 1) and history_count == 1
+    MEASUREMENTS.update({
+        "timing_status": result.status,
+        "timing_valid": timing_ok,
+        "timing_connections": calls,
+        "timing_trace": [{"ns": t, "verb": verb} for t, verb in trace],
+        "timing_bounds_ns": bounds,
+        "timing_persisted_inventory": persisted,
+        "timing_history_count": history_count,
+        "service_begin_to_commit_trace_seconds": (
+            (commits[0] - starts[0]) / 1e9 if timing_ok else None),
+        "service_begin_wait_seconds": (
+            (bounds["begin_returned"] - bounds["begin_started"]) / 1e9 if timing_ok else None),
+        "service_lock_hold_lower_seconds": (
+            (bounds["exit_started"] - bounds["begin_returned"]) / 1e9 if timing_ok else None),
+        "service_lock_hold_upper_seconds": (
+            (bounds["exit_returned"] - bounds["begin_started"]) / 1e9 if timing_ok else None),
+        "trace_note": "Target connection only. BEGIN call duration includes acquisition and overhead. Lower/upper bounds bracket acquisition-to-release for this uncontended transaction; not exact SQLite internal lock timestamps.",
+    })
     passed = len(ROWS) == 19 and all(row["status"] == "PASSED" for row in ROWS) and timing_ok
     write_json(report, dict(version=1, platform="linux", cases=ROWS,
                             actors=ACTORS, measurements=MEASUREMENTS,
