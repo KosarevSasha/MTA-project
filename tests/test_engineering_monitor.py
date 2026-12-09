@@ -23,19 +23,34 @@ def request(path, cookie=None, method="GET"):
     messages = []
     headers = [] if cookie is None else [(b"cookie", cookie.encode())]
 
+    # ASGI clients send the request once, then wait for the response or disconnect.
+    # Repeating an already completed request can spin a disconnect listener.
+    request_sent = False
+    response_finished = asyncio.Event()
+
     async def receive():
-        return {"type": "http.request", "body": b"", "more_body": False}
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await response_finished.wait()
+        return {"type": "http.disconnect"}
 
     async def send(message):
         messages.append(message)
+        if message["type"] == "http.response.body" and not message.get("more_body", False):
+            response_finished.set()
+
+    async def exchange():
+        await asyncio.wait_for(app(scope, receive, send), timeout=10)
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}, "http_version": "1.1",
         "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
         "query_string": b"", "root_path": "", "headers": headers,
         "client": ("127.0.0.1", 12345), "server": ("127.0.0.1", 80),
     }
-    asyncio.run(app(scope, receive, send))
+    asyncio.run(exchange())
     start = next(m for m in messages if m["type"] == "http.response.start")
     body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
     return start["status"], dict(start["headers"]), body.decode()
