@@ -87,7 +87,7 @@ class PersistedBatch:
 
 def _json(data: dict) -> str:
     if not isinstance(data, dict):
-        raise ValueError("Diagnostic data must be an object")
+        raise TypeError("Diagnostic data must be an object")
     result = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(result.encode("utf-8")) > MAX_JSON:
         raise ValueError("Diagnostic object too large")
