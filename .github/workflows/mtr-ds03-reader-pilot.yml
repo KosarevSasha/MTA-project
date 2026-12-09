@@ -1,4 +1,4 @@
-name: DS-03 targeted reader API and storage pilot
+name: DS-03 targeted reader API and storage pilot correction 1
 on:
   push:
     branches: [engineering/test-runner]
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a8e9b7d968cfaa32266b56ea06356f150e7b4188
+          ref: b16837c6e59c9d4f3b89b8c879dd92983d85842f
           path: target
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
@@ -34,7 +34,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory evidence | Out-Null
           if ((git -C runner rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Runner SHA mismatch' }
-          if ((git -C target rev-parse HEAD) -ne 'a8e9b7d968cfaa32266b56ea06356f150e7b4188') { throw 'Target SHA mismatch' }
+          if ((git -C target rev-parse HEAD) -ne 'b16837c6e59c9d4f3b89b8c879dd92983d85842f') { throw 'Target SHA mismatch' }
           if ((git -C runner status --porcelain) -or (git -C target status --porcelain)) { throw 'Dirty checkout' }
           Push-Location target
           uv sync --locked --python 3.14.10 --group dev --group test
@@ -46,7 +46,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $evidence = (Resolve-Path evidence).Path
           Push-Location target
-          uv run --no-sync python ../runner/engineering/platform_tests/ds03_pilot.py --output $evidence --target 'a8e9b7d968cfaa32266b56ea06356f150e7b4188' --runner $env:GITHUB_SHA
+          uv run --no-sync python ../runner/engineering/platform_tests/ds03_pilot.py --output $evidence --target 'b16837c6e59c9d4f3b89b8c879dd92983d85842f' --runner $env:GITHUB_SHA
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { exit $code }
