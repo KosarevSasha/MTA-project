@@ -5,6 +5,7 @@ import os
 import pty
 import pwd
 import select
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -107,7 +108,7 @@ def execute(user, args, spoof=False):
 def revoke_interactive():
     master, slave = pty.openpty()
     process = subprocess.Popen(command("mtaoseng", APPLY), cwd=ROOT, stdin=slave,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     os.close(slave)
     stderr = bytearray()
     try:
@@ -126,8 +127,8 @@ def revoke_interactive():
         return process.returncode, stdout.decode(), (stderr + tail).decode()
     finally:
         if process.poll() is None:
-            process.kill()
-            process.communicate()
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate(timeout=5)
         os.close(master)
         registry()
 
@@ -143,7 +144,8 @@ def case(ident, user, args, expected, code, *, action=None, spoof=False, mutate=
         row.update(exit_code=rc, stdout=stdout, stderr=stderr)
         result = json.loads(stdout)
         after = snapshot(ROOT / "data/test.db")
-        row.update(actual=result["status"], after=digest(after))
+        row.update(actual=result["status"], after=digest(after), dev_before=digest(dev_before),
+                   dev_after=digest(snapshot(ROOT / "data/dev.db")))
         require(rc == code and result["status"] == expected, "Unexpected CLI result")
         require(snapshot(ROOT / "data/dev.db") == dev_before, "DEV changed")
         if mutate:
@@ -156,6 +158,12 @@ def case(ident, user, args, expected, code, *, action=None, spoof=False, mutate=
                         (4, 1), "Incorrect persisted inventory")
         else:
             require(after == before, "Read or denied operation changed DB")
+        if ident in {"OS-11-history", "OS-12"}:
+            original = next(r for r in ROWS if r["id"] == "OS-11-apply")
+            record = json.loads(original["stdout"])
+            require({k: v for k, v in record.items() if k not in {"status", "message"}} ==
+                    {k: v for k, v in result.items() if k not in {"status", "message"}},
+                    "Original record mismatch")
         row["status"] = "PASSED"
     except Exception as error:
         row.update(status="FAILED", issue=str(error))
@@ -183,8 +191,11 @@ def run_cases(report):
         account = pwd.getpwnam(name)
         require(account.pw_uid != 0, "Privileged actor")
         probe = subprocess.check_output(["/usr/sbin/runuser", "-u", name, "--",
-                                        "/usr/bin/id", "-u"], text=True).strip()
-        require(int(probe) == account.pw_uid, "Actor UID mismatch")
+                                        "/usr/bin/env", "-i", str(ROOT / "venv/bin/python"), "-I", "-c",
+                                        "import os,json; print(json.dumps([os.getuid(),os.geteuid(),os.getgroups()]))"],
+                                        text=True).strip()
+        uid, euid, groups = json.loads(probe)
+        require(uid == euid == account.pw_uid and 0 not in groups, "Actor UID mismatch")
     registry()
     case("OS-01", "mtaoseng", PREVIEW, "preview", 0)
     case("OS-02", "mtaosdev", PREVIEW, "preview", 0)
