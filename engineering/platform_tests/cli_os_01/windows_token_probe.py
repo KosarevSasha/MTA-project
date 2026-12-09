@@ -45,13 +45,35 @@ def probe():
 
     def info(kind):
         size = w.DWORD()
-        advapi.GetTokenInformation(token, kind, None, 0, c.byref(size))
-        if c.get_last_error() != 122 or not 0 < size.value <= 1024 * 1024:
-            raise RuntimeError("Invalid token information size")
-        buffer = c.create_string_buffer(size.value)
-        if not advapi.GetTokenInformation(token, kind, buffer, size, c.byref(size)):
-            raise c.WinError(c.get_last_error())
+        c.set_last_error(0)
+        ok = advapi.GetTokenInformation(token, kind, None, 0, c.byref(size))
+        error = c.get_last_error()
+        if ok or error != 122 or not 0 < size.value <= 1024 * 1024:
+            raise RuntimeError(
+                f"Token class {kind}: sizing success={bool(ok)}, winerror={error}, bytes={size.value}")
+        capacity = size.value
+        buffer = c.create_string_buffer(capacity)
+        c.set_last_error(0)
+        ok = advapi.GetTokenInformation(token, kind, buffer, capacity, c.byref(size))
+        error = c.get_last_error()
+        if not ok or not 0 < size.value <= capacity:
+            raise RuntimeError(
+                f"Token class {kind}: read success={bool(ok)}, winerror={error}, bytes={size.value}, capacity={capacity}")
         return buffer
+
+    def fixed_dword(kind):
+        value = w.DWORD()
+        size = w.DWORD()
+        capacity = c.sizeof(value)
+        c.set_last_error(0)
+        ok = advapi.GetTokenInformation(
+            token, kind, c.byref(value), capacity, c.byref(size))
+        error = c.get_last_error()
+        if not ok or size.value != capacity:
+            raise RuntimeError(
+                f"Token class {kind}: read success={bool(ok)}, winerror={error}, bytes={size.value}, capacity={capacity}")
+        return value.value, {"class": kind, "returned_bytes": size.value,
+                             "capacity": capacity, "winerror": error if not ok else 0}
 
     try:
         user = info(1)
@@ -66,7 +88,9 @@ def probe():
                 groups, offset + i * c.sizeof(SidAndAttributes)).sid)
             for i in range(count)
         ]
-        elevation = info(20)
+        elevation, elevation_query = fixed_dword(20)
+        if elevation not in (0, 1):
+            raise RuntimeError(f"Invalid TokenElevation value: {elevation}")
         integrity = info(25)
         label = sid_text(SidAndAttributes.from_buffer(integrity).sid)
         if not label.startswith("S-1-16-"):
@@ -77,7 +101,8 @@ def probe():
         return {
             "sid": sid,
             "identity_provider_sid": identity.identifier,
-            "elevated": bool(w.DWORD.from_buffer(elevation).value),
+            "elevated": bool(elevation),
+            "elevation_query": elevation_query,
             "admin_group_present": "S-1-5-32-544" in group_sids,
             "integrity_rid": int(label.rsplit("-", 1)[1]),
             "group_sids": group_sids,
