@@ -79,8 +79,24 @@ def main():
             if name in {"mtaoseng", "mtaosdev"}:
                 argv += ["--groups", GROUP]
             run(*argv, name)
-        # venv is built by the trusted interpreter; no network install.
-        run(sys.executable, "-I", "-m", "venv", "--copies", str(cases.ROOT / "venv"))
+        # A venv alone is not relocatable: copy the entire pinned base runtime
+        # into the fresh protected installation before creating the venv.
+        source = Path(sys.base_prefix).resolve(strict=True)
+        runtime = cases.ROOT / "python"
+        shutil.copytree(source, runtime, symlinks=False)
+        # Normalize permissions only in the newly created private fixture tree.
+        for directory, subdirs, files in os.walk(runtime):
+            Path(directory).chmod(0o755)
+            for name in files:
+                p = Path(directory) / name
+                p.chmod(0o755 if p.stat().st_mode & 0o111 else 0o644)
+        interpreter = runtime / "bin/python3.14"
+        probe = subprocess.check_output(
+            [str(interpreter), "-I", "-c",
+             "import sys,encodings,sqlite3; print(sys.base_prefix)"],
+            text=True, timeout=30).strip()
+        cases.require(Path(probe).resolve() == runtime, "Base runtime not relocated")
+        run(str(interpreter), "-I", "-m", "venv", "--copies", str(cases.ROOT / "venv"))
         python = cases.ROOT / "venv/bin/python"
         run(str(python), "-I", "-m", "pip", "install", "--no-index",
             "--no-deps", "--disable-pip-version-check", str(wheel))
@@ -112,6 +128,8 @@ def main():
                                 cwd=cases.ROOT, timeout=600, check=False,
                                 env={"PATH":"/usr/bin:/bin","PYTHONUTF8":"1",
                                      "PYTHONDONTWRITEBYTECODE":"1"})
+        if not report.is_file():
+            raise RuntimeError(f"Scenario driver exited {result.returncode} before report; see bootstrap.log")
         payload = json.loads(report.read_text(encoding="utf-8"))
         payload.update(metadata)
         report.write_text(json.dumps(payload, sort_keys=True, indent=2), encoding="utf-8")

@@ -1,4 +1,4 @@
-name: CLI-OS-01 Linux pilot
+name: CLI-OS-01 Linux pilot correction 1
 on:
   push:
     branches: [engineering/test-runner]
