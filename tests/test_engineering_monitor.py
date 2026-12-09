@@ -84,7 +84,7 @@ def test_commercial_monitor_link(session):
 def test_static_assets(name):
     status, _, body = request("/static/" + name)
     assert status == 200
-    assert body == (Path(STATIC_DIR) / name).read_text(encoding="utf-8")
+    assert body.encode("utf-8") == (Path(STATIC_DIR) / name).read_bytes()
 
 
 def test_no_engineering_post(session):
