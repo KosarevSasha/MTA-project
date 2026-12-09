@@ -1,0 +1,2 @@
+# DS-02 pilot 01
+Target d06397bc0839f346f9176956263d332b4923ff45; 14 storage + 23 API cases = 37 per OS, 74 total. Linux/Windows, Python 3.14.10, locked uv environment, Ruff and ty on six relevant files. Exact count, no skips/errors/failures. Original reports and manifest retained. Separate targeted pilot; no changes to MTR core or prior workflow. Full server lifespan and commercial regression, concurrency, real capacity and ESP integration remain pending. No production or hardware operation.
