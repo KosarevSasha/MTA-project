@@ -1,0 +1,2 @@
+# DS-03 pilot 01
+Target a8e9b7d968cfaa32266b56ea06356f150e7b4188; 14 storage + 23 ingestion + 21 reader = 58 tests per OS, 116 total. Linux/Windows, Python 3.14.10, locked uv environment, Ruff and ty on eight relevant files. Exact count, no skips/errors/failures. Original reports and manifest retained; static-analysis failures additionally printed in job log. Separate targeted pilot; no changes to MTR core or prior workflow. Full server lifespan and commercial regression, concurrency, real capacity and ESP integration remain pending. No production or hardware operation.
