@@ -138,6 +138,8 @@ def parse_registry(source: str) -> tuple[User, ...]:
 
 def _windows_identity() -> Identity:
     """Read the process TokenUser; reject impersonation instead of guessing."""
+    if sys.platform != "win32":
+        raise AuthorizationError("Unsupported identity provider")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     handle = wintypes.HANDLE
@@ -212,6 +214,8 @@ def _check_linux_object(info, *, directory: bool):
 
 
 def _read_linux(path: Path) -> str:
+    if sys.platform != "linux":
+        raise AuthorizationError("Unsupported configuration protection")
     # Walk from the root using directory descriptors; never follow links.
     if not path.is_absolute() or ".." in path.parts or path.anchor != "/":
         raise AuthorizationError("Invalid configuration path")

@@ -3,12 +3,12 @@ import json
 from dataclasses import replace
 
 import pytest
+from test_stock_correction_service import db, make_db, snap, stock  # noqa: F401
 
 from mta_project import cli
 from mta_project.database_binding import file_identity
 from mta_project.maintenance.locking import maintenance_lock
 from mta_project.services import stock_correction as sc
-from test_stock_correction_service import db, make_db, snap, stock  # noqa: F401
 
 CID = "550e8400-e29b-41d4-a716-446655440000"
 ROOT = ["stock-correction"]

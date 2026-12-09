@@ -1,5 +1,6 @@
 """Conservative Windows configuration protection for the trusted MVP install."""
 import ctypes
+import sys
 from contextlib import ExitStack
 from ctypes import wintypes
 from pathlib import PureWindowsPath
@@ -35,6 +36,8 @@ def check_acl(owner: str, entries: list[tuple[int, int, int, str]],
 
 def read_protected(filename: str) -> str:
     """Read from a fixed local NTFS installation; never follow reparse points."""
+    if sys.platform != "win32":
+        raise ProtectionError("Unsupported configuration protection")
     if filename not in {"mta_authorization.json", "mta_environments.json"}:
         raise ProtectionError("Unknown configuration")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)

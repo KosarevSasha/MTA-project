@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from mta_project.authorization import current_identity, _check_linux_object
+from mta_project.authorization import _check_linux_object, current_identity
 from mta_project.windows_config import TRUSTED_OWNERS
 
 
