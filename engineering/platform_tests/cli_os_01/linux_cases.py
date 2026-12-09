@@ -27,6 +27,8 @@ HISTORY = ["history", *ENV, "--correction-id", CID]
 USERS = {"mtaoseng": "ENGINEER", "mtaosdev": "DEVELOPER",
          "mtaosop": "OPERATOR", "mtaosoff": "ENGINEER", "mtaosnone": None}
 ROWS = []
+ACTORS = {}
+MEASUREMENTS = {}
 
 
 def require(condition, message):
@@ -196,6 +198,7 @@ def run_cases(report):
                                         text=True).strip()
         uid, euid, groups = json.loads(probe)
         require(uid == euid == account.pw_uid and 0 not in groups, "Actor UID mismatch")
+        ACTORS[name] = dict(uid=uid, euid=euid, groups=groups)
     registry()
     case("OS-01", "mtaoseng", PREVIEW, "preview", 0)
     case("OS-02", "mtaosdev", PREVIEW, "preview", 0)
@@ -220,8 +223,68 @@ def run_cases(report):
     case("OS-11-apply", "mtaoseng", [*APPLY, "--yes"], "applied", 0, mutate=True)
     case("OS-11-history", "mtaoseng", HISTORY, "found", 0)
     case("OS-12", "mtaoseng", [*APPLY, "--yes"], "already_applied", 0)
-    passed = len(ROWS) == 14 and all(row["status"] == "PASSED" for row in ROWS)
+    # Additional real filesystem checks; no changes to shared system ACLs.
+    saved = REGISTRY.with_suffix(".saved")
+    REGISTRY.rename(saved)
+    try:
+        REGISTRY.symlink_to(saved)
+        case("FS-01-symlink", "mtaoseng", PREVIEW, "access_denied", 3)
+    finally:
+        REGISTRY.unlink(missing_ok=True)
+        saved.rename(REGISTRY)
+    try:
+        os.chown(REGISTRY, pwd.getpwnam("mtaoseng").pw_uid, 0)
+        case("FS-02-owner", "mtaoseng", PREVIEW, "access_denied", 3)
+    finally:
+        os.chown(REGISTRY, 0, 0)
+    REGISTRY.rename(saved)
+    try:
+        case("FS-03-missing", "mtaoseng", PREVIEW, "access_denied", 3)
+    finally:
+        saved.rename(REGISTRY)
+    # Cooperative maintenance lock: no waiting expected.
+    from mta_project.maintenance.locking import maintenance_lock
+    with maintenance_lock(ROOT / "data/test.db"):
+        row = case("LOCK-01-maintenance", "mtaoseng", PREVIEW, "storage_error", 4)
+    MEASUREMENTS["maintenance_busy_command_seconds"] = row["duration_seconds"]
+    # Hold a real SQLite writer transaction, independent of maintenance lock.
+    # No mutation: rollback after CLI returns. Replayed APPLY must first obtain
+    # BEGIN IMMEDIATE; it cannot report success without acquiring the lock.
+    with closing(sqlite3.connect(ROOT / "data/test.db")) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = case("LOCK-02-sqlite-busy", "mtaoseng", [*APPLY, "--yes"],
+                       "storage_error", 4)
+        finally:
+            conn.rollback()
+    MEASUREMENTS["sqlite_busy_command_seconds"] = row["duration_seconds"]
+    # Measure service transaction itself in a separate disposable fixture,
+    # via SQLite trace callback, not by treating CLI wall time as lock hold.
+    # Supplementary instrumentation is not OS authorization evidence.
+    from mta_project.services import stock_correction as sc
+    import unittest.mock
+    db = ROOT / "data/timing.db"
+    seed(db)
+    original_connect = sqlite3.connect
+    trace = []
+    def connect(*args, **kwargs):
+        connection = original_connect(*args, **kwargs)
+        connection.set_trace_callback(lambda sql: trace.append((time.monotonic(), sql)))
+        return connection
+    request = sc.CorrectionRequest(CID, "MTA-001", "COLA", 7, 0, 4,
+                                   "OTHER", "Timing fixture")
+    with unittest.mock.patch.object(sc.sqlite3, "connect", connect):
+        result = sc.apply_correction(lambda action: sc.AuthorizedTarget(
+            "timing-fixture", "TEST", db), request)
+    starts = [t for t, sql in trace if sql.strip().upper() == "BEGIN IMMEDIATE"]
+    commits = [t for t, sql in trace if sql.strip().upper() == "COMMIT"]
+    timing_ok = result.status == "applied" and len(starts) == len(commits) == 1
+    MEASUREMENTS["service_begin_to_commit_trace_seconds"] = (
+        round(commits[0] - starts[0], 6) if timing_ok else None)
+    MEASUREMENTS["trace_note"] = "Uncontended SQL trace interval; includes BEGIN acquisition, excludes completion of COMMIT; not an exact lock hold duration."
+    passed = len(ROWS) == 19 and all(row["status"] == "PASSED" for row in ROWS) and timing_ok
     write_json(report, dict(version=1, platform="linux", cases=ROWS,
+                            actors=ACTORS, measurements=MEASUREMENTS,
                             status="PASSED" if passed else "FAILED"))
     return 0 if passed else 1
 

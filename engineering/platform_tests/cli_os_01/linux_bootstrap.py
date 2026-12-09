@@ -10,6 +10,7 @@ import grp
 import hashlib
 import json
 import os
+import platform
 import pwd
 import shutil
 import subprocess
@@ -64,7 +65,8 @@ def main():
     metadata = dict(version=1, platform="linux", runner_commit=runner_sha,
                     target_commit=target_sha, run_id=os.environ.get("GITHUB_RUN_ID"),
                     run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT"),
-                    python=sys.version.split()[0],
+                    python=sys.version.split()[0], os_release=platform.platform(),
+                    uv_version=os.environ.get("MTA_TEST_UV_VERSION"),
                     wheel_sha256=hashlib.sha256(wheel.read_bytes()).hexdigest())
     try:
         os.umask(0o022)
@@ -78,7 +80,7 @@ def main():
                 argv += ["--groups", GROUP]
             run(*argv, name)
         # venv is built by the trusted interpreter; no network install.
-        run(sys.executable, "-I", "-m", "venv", str(cases.ROOT / "venv"))
+        run(sys.executable, "-I", "-m", "venv", "--copies", str(cases.ROOT / "venv"))
         python = cases.ROOT / "venv/bin/python"
         run(str(python), "-I", "-m", "pip", "install", "--no-index",
             "--no-deps", "--disable-pip-version-check", str(wheel))
@@ -112,10 +114,8 @@ def main():
                                      "PYTHONDONTWRITEBYTECODE":"1"})
         payload = json.loads(report.read_text(encoding="utf-8"))
         payload.update(metadata)
-        cases.require(result.returncode == 0 and payload["status"] == "PASSED",
-                      "One or more mandatory cases failed")
         report.write_text(json.dumps(payload, sort_keys=True, indent=2), encoding="utf-8")
-        return 0
+        return 0 if result.returncode == 0 and payload["status"] == "PASSED" else 1
     except Exception as error:
         payload = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else {}
         payload.update(metadata)

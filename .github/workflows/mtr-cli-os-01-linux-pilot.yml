@@ -1,0 +1,65 @@
+name: CLI-OS-01 Linux pilot
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-cli-os-01-linux-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 4664f8512d853e970362dfa155462648889009b2
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Build exact target and prepare pinned interpreter
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git -C runner rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C target rev-parse HEAD)" = 4664f8512d853e970362dfa155462648889009b2
+          test -z "$(git -C runner status --porcelain)"
+          test -z "$(git -C target status --porcelain)"
+          uv --version | tee evidence/uv-version.txt
+          uv python install 3.14.10
+          uv python find 3.14.10 > evidence/python-path.txt
+          cd target
+          uv sync --locked --python 3.14.10 --group dev --group test
+          uv build --wheel --out-dir ../evidence/wheel
+      - name: Provision disposable VM and run Linux scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          py="$(cat evidence/python-path.txt)"
+          shopt -s nullglob
+          wheels=( "$PWD"/evidence/wheel/*.whl )
+          test "${#wheels[@]}" = 1
+          sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" MTA_TEST_UV_VERSION=0.13.13 "$py" -B "$PWD/runner/engineering/platform_tests/cli_os_01/linux_bootstrap.py" "${wheels[0]}" "$PWD/evidence/report.json" "$GITHUB_SHA" 4664f8512d853e970362dfa155462648889009b2 2>&1 | tee evidence/bootstrap.log
+      - name: Manifest
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          cd evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cli-os-01-linux-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
