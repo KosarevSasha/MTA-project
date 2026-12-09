@@ -1,2 +1,5 @@
 __pycache__/
 .env
+
+/mta_diag.db
+/mta_diag.db-*
