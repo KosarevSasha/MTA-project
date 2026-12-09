@@ -10,9 +10,19 @@ from starlette.concurrency import run_in_threadpool
 
 from mta_project.auth import require_device_key, require_operator
 from mta_project.services.diagnostic_protocol import (
-    LEVELS, MAX_BODY, MAX_INT, SOURCES, boot_uuid, decode_batch, token,
+    LEVELS,
+    MAX_BODY,
+    MAX_INT,
+    SOURCES,
+    boot_uuid,
+    decode_batch,
+    token,
 )
-from mta_project.services.diagnostic_reader import BootNotFound, DiagnosticReader, PAGE_MAX
+from mta_project.services.diagnostic_reader import (
+    PAGE_MAX,
+    BootNotFound,
+    DiagnosticReader,
+)
 from mta_project.services.event_normalizer import parse_json
 from mta_project.storage.diagnostic import (
     DiagnosticConflict,
