@@ -1,4 +1,4 @@
-"""CLI-01.1: strict registry and OS identity; Windows ACL policy pending."""
+"""CLI-01.1: strict registry, OS identity and protected configuration."""
 import ctypes
 import json
 import os
@@ -239,10 +239,14 @@ def _read_linux(path: Path) -> str:
 def read_protected_config(filename: str) -> str:
     if filename not in {"mta_authorization.json", "mta_environments.json"}:
         raise AuthorizationError("Unknown configuration")
-    if sys.platform != "linux":
-        raise AuthorizationError("Unsupported configuration protection")
     try:
-        return _read_linux(Path("/etc/mta") / filename)
+        if sys.platform == "linux":
+            return _read_linux(Path("/etc/mta") / filename)
+        if sys.platform == "win32":
+            from mta_project.windows_config import read_protected
+
+            return read_protected(filename)
+        raise AuthorizationError("Unsupported configuration protection")
     except (OSError, UnicodeError, ValueError) as error:
         raise AuthorizationError("Configuration unavailable") from error
 
