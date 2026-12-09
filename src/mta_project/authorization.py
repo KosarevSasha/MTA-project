@@ -1,9 +1,11 @@
-"""CLI-01.1: strict registry and Linux identity. Windows adapter pending."""
+"""CLI-01.1: strict registry and OS identity; Windows ACL policy pending."""
+import ctypes
 import json
 import os
 import re
 import stat
 import sys
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,14 +136,72 @@ def parse_registry(source: str) -> tuple[User, ...]:
     return tuple(users)
 
 
+def _windows_identity() -> Identity:
+    """Read the process TokenUser; reject impersonation instead of guessing."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    handle = wintypes.HANDLE
+    dword = wintypes.DWORD
+    pointer = ctypes.c_void_p
+    kernel.GetCurrentProcess.argtypes = []
+    kernel.GetCurrentProcess.restype = handle
+    kernel.GetCurrentThread.argtypes = []
+    kernel.GetCurrentThread.restype = handle
+    kernel.CloseHandle.argtypes = [handle]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [pointer]
+    kernel.LocalFree.restype = pointer
+    advapi.OpenThreadToken.argtypes = [handle, dword, wintypes.BOOL,
+                                       ctypes.POINTER(handle)]
+    advapi.OpenThreadToken.restype = wintypes.BOOL
+    advapi.OpenProcessToken.argtypes = [handle, dword, ctypes.POINTER(handle)]
+    advapi.OpenProcessToken.restype = wintypes.BOOL
+    advapi.GetTokenInformation.argtypes = [
+        handle, ctypes.c_int, pointer, dword, ctypes.POINTER(dword),
+    ]
+    advapi.GetTokenInformation.restype = wintypes.BOOL
+    advapi.ConvertSidToStringSidW.argtypes = [pointer, ctypes.POINTER(pointer)]
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+
+    token = handle()
+    if advapi.OpenThreadToken(kernel.GetCurrentThread(), 8, True, ctypes.byref(token)):
+        kernel.CloseHandle(token)
+        raise AuthorizationError("Impersonation not supported")
+    if ctypes.get_last_error() != 1008:  # ERROR_NO_TOKEN
+        raise AuthorizationError("Thread identity unavailable")
+    if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 8, ctypes.byref(token)):
+        raise AuthorizationError("Process identity unavailable")
+    try:
+        size = dword()
+        if advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size)):
+            raise AuthorizationError("Unexpected token size response")
+        if ctypes.get_last_error() != 122 or not 0 < size.value <= 65536:
+            raise AuthorizationError("Token size unavailable")
+        buffer = ctypes.create_string_buffer(size.value)
+        if not advapi.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
+            raise AuthorizationError("TokenUser unavailable")
+        # TOKEN_USER begins with SID_AND_ATTRIBUTES, whose first member is PSID.
+        sid = ctypes.cast(buffer, ctypes.POINTER(pointer)).contents
+        converted = pointer()
+        if not sid or not advapi.ConvertSidToStringSidW(sid, ctypes.byref(converted)):
+            raise AuthorizationError("SID unavailable")
+        try:
+            return _identity({"platform": "windows", "sid": ctypes.wstring_at(converted)})
+        finally:
+            kernel.LocalFree(converted)
+    finally:
+        kernel.CloseHandle(token)
+
+
 def current_identity() -> Identity:
     if sys.platform == "linux":
         uid = os.getuid()
         if uid != os.geteuid():
             raise AuthorizationError("Changed process identity")
         return Identity("linux", uid)
-    # No fallback to environment variables or names. Windows ACL/token work
-    # requires the separate platform adapter and evidence.
+    if sys.platform == "win32":
+        return _windows_identity()
+    # No fallback to environment variables or names.
     raise AuthorizationError("Unsupported identity provider")
 
 

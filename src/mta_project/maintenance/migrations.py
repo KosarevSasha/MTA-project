@@ -248,6 +248,11 @@ def _version(conn: sqlite3.Connection, scripts: list[bytes],
     return len(rows)
 
 
+def validate_schema(conn: sqlite3.Connection) -> int:
+    """Read-only schema/ledger validation on the caller\'s existing connection."""
+    return _version(conn, _scripts(RESOURCE_ROOT), discover())
+
+
 def inspect(path: Path, *, root: Path = RESOURCE_ROOT) -> int:
     """Read-only baseline/schema and integrity validation."""
     scripts = _scripts(root)

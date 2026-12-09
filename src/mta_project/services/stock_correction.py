@@ -51,6 +51,7 @@ class AuthorizedTarget:
     operator_id: str
     environment: str
     path: Path
+    expected_identity: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -166,8 +167,15 @@ def _identity(path: Path) -> tuple[int, int]:
 
 @contextmanager
 def _transaction(target: AuthorizedTarget, *, write: bool) -> Generator[sqlite3.Cursor]:
-    path = target.path.resolve(strict=True)
+    try:
+        path = target.path.resolve(strict=True)
+    except RuntimeError as error:
+        raise Rejection("storage_error") from error
     identity = _identity(path)
+    if target.expected_identity is not None and (
+        path != target.path or identity != target.expected_identity
+    ):
+        raise Rejection("storage_error")
     mode = "rw" if write else "ro"
     with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, timeout=5)) as conn:
         conn.execute("PRAGMA foreign_keys=ON")
@@ -176,7 +184,7 @@ def _transaction(target: AuthorizedTarget, *, write: bool) -> Generator[sqlite3.
             if _identity(path) != identity:
                 raise Rejection("storage_error")
             # Verify the actual transaction's schema and ledger, not a second connection.
-            if migrations._version(conn, migrations._scripts(migrations.RESOURCE_ROOT), migrations.discover()) != 10:
+            if migrations.validate_schema(conn) != 10:
                 raise Rejection("storage_error")
             yield cur
             if _identity(path) != identity:
