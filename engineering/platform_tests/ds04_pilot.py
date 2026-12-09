@@ -5,6 +5,7 @@ import platform
 import sqlite3
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -21,16 +22,37 @@ report = {
     "expected_tests": 66, "checks": {}, "outcome": "FAILED",
 }
 files = ["src/mta_project/storage/diagnostic.py", "tests/test_diagnostic_storage.py", "src/mta_project/api/diagnostic.py", "src/mta_project/services/diagnostic_protocol.py", "src/mta_project/mta_server.py", "tests/test_diagnostic_api.py", "src/mta_project/services/diagnostic_reader.py", "tests/test_diagnostic_reader.py", "src/mta_project/api/web.py", "tests/test_engineering_monitor.py"]
+def run_command(name, command, timeout=180):
+    # Direct file output survives timeout; do not rely on CompletedProcess.
+    log = out / (name + ".log")
+    result = {"exit_code": None, "timeout": False}
+    started = time.monotonic()
+    try:
+        with log.open("wb") as stream:
+            completed = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT,
+                                       timeout=timeout)
+        result["exit_code"] = completed.returncode
+    except subprocess.TimeoutExpired:
+        result["timeout"] = True
+        with log.open("ab") as stream:
+            stream.write(b"\nCOMMAND TIMEOUT\n")
+    except OSError as exc:
+        result["error"] = repr(exc)
+        with log.open("ab") as stream:
+            stream.write(str(exc).encode("utf-8", errors="replace"))
+    result["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    report["checks"][name] = result
+    return result["exit_code"] == 0
+
+
 def run(name, args):
-    r = subprocess.run([sys.executable, "-m", *args], capture_output=True, timeout=180)
-    (out / (name + ".log")).write_bytes(r.stdout + b"\n" + r.stderr)
-    report["checks"][name] = {"exit_code": r.returncode}
-    return r.returncode == 0
+    return run_command(name, [sys.executable, "-u", "-m", *args])
+
 
 try:
     xml = out / "pytest.xml"
-    test = run("pytest", ["pytest", "-q", files[1], files[5], files[7], files[9], "--junitxml=" + str(xml)])
-    if xml.exists():
+    test = run("pytest", ["pytest", "-vv", "-o", "faulthandler_timeout=30", files[1], files[5], files[7], files[9], "--junitxml=" + str(xml)])
+    if test and xml.exists():
         root = ET.parse(xml).getroot()
         suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
         counts = {k: sum(int(s.get(k, "0")) for s in suites)
@@ -41,19 +63,17 @@ try:
         test = False
     ruff = run("ruff", ["ruff", "check", *files])
     ty = run("ty", ["ty", "check", *files])
-    version = subprocess.run(["node", "--version"], capture_output=True, timeout=30)
-    report["node"] = version.stdout.decode().strip()
-    js = subprocess.run(["node", "--check", "src/mta_project/static/engineering.js"], capture_output=True, timeout=30)
-    (out / "javascript.log").write_bytes(version.stdout + version.stderr + js.stdout + js.stderr)
-    report["checks"]["javascript"] = {"exit_code": js.returncode if version.returncode == 0 else version.returncode}
-    if test and ruff and ty and report["checks"]["javascript"]["exit_code"] == 0:
+    node_version = run_command("node_version", ["node", "--version"], timeout=30)
+    report["node"] = (out / "node_version.log").read_text(encoding="utf-8", errors="replace").strip()
+    js = run_command("javascript", ["node", "--check", "src/mta_project/static/engineering.js"], timeout=30)
+    if test and ruff and ty and node_version and js:
         report["outcome"] = "PASSED"
 except Exception as exc:
     report["error"] = repr(exc)
 finally:
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
-    for name in ("ruff", "ty", "javascript"):
-        if report["checks"].get(name, {}).get("exit_code", 0) != 0:
+    for name in ("pytest", "ruff", "ty", "node_version", "javascript"):
+        if name in report["checks"] and report["checks"][name]["exit_code"] != 0:
             print((out / (name + ".log")).read_text(encoding="utf-8", errors="replace"))
 sys.exit(0 if report["outcome"] == "PASSED" else 1)
