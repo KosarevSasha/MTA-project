@@ -1,0 +1,219 @@
+"""CLI-OS-01 Linux stand. Run only on a fresh disposable hosted VM as root."""
+import hashlib
+import json
+import os
+import pty
+import pwd
+import select
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+CONFIG = Path("/etc/mta")
+ROOT = Path("/opt/mta-cli-os-01")
+REGISTRY = CONFIG / "mta_authorization.json"
+CID = "550e8400-e29b-41d4-a716-446655440000"
+ITEM = ["--device-id", "MTA-001", "--product-id", "COLA"]
+ENV = ["--environment", "TEST", "--format", "json"]
+PREVIEW = ["preview", *ENV, *ITEM]
+APPLY = ["apply", *ENV, *ITEM, "--expected-quantity", "7",
+         "--expected-revision", "0", "--new-quantity", "4", "--reason-code",
+         "OTHER", "--reason", "CLI OS fixture", "--correction-id", CID]
+HISTORY = ["history", *ENV, "--correction-id", CID]
+USERS = {"mtaoseng": "ENGINEER", "mtaosdev": "DEVELOPER",
+         "mtaosop": "OPERATOR", "mtaosoff": "ENGINEER", "mtaosnone": None}
+ROWS = []
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def write_json(path, data):
+    temporary = path.with_suffix(".new")
+    with temporary.open("x", encoding="utf-8") as stream:
+        json.dump(data, stream, sort_keys=True)
+    temporary.chmod(0o644)
+    temporary.replace(path)
+
+
+def registry(disabled=False):
+    users = []
+    for name, role in USERS.items():
+        if role is None:
+            continue
+        users.append(dict(operator_id=name, display_name=name,
+                          enabled=name != "mtaosoff" and not (disabled and name == "mtaoseng"),
+                          role=role, os_identities=[dict(platform="linux", uid=pwd.getpwnam(name).pw_uid)],
+                          allowed_environments=["TEST", "DEV"]))
+    write_json(REGISTRY, dict(schema_version=1, users=users))
+
+
+def snapshot(path):
+    with closing(sqlite3.connect(path)) as conn:
+        tables = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
+        data = {}
+        for (name,) in tables:
+            quoted = '"' + name.replace('"', '""') + '"'
+            rows = conn.execute("SELECT * FROM " + quoted).fetchall()
+            data[name] = sorted(rows, key=repr)
+        data["__schema__"] = conn.execute(
+            "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name").fetchall()
+        return data
+
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=repr).encode()).hexdigest()
+
+
+def seed(path):
+    from mta_project.maintenance import migrations
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for name in migrations.BASELINE_FILES:
+            conn.executescript((migrations.RESOURCE_ROOT / name).read_text(encoding="utf-8"))
+        conn.execute("INSERT INTO devices(device_id) VALUES ('MTA-001')")
+        conn.execute("INSERT INTO products(product_id) VALUES ('COLA')")
+        conn.execute("INSERT INTO inventory VALUES ('MTA-001','COLA',7)")
+    migrations.apply_baseline(path, path.with_suffix(".baseline"))
+    migrations.apply_pending(path, path.with_suffix(".before"))
+    require(migrations.inspect(path) == 10, "Wrong fixture schema")
+    path.chmod(0o660)
+    os.chown(path, 0, pwd.getpwnam("mtaoseng").pw_gid)
+    lock = path.with_name(path.name + ".maintenance.lock")
+    lock.touch(exist_ok=True)
+    os.chown(lock, 0, pwd.getpwnam("mtaoseng").pw_gid)
+    lock.chmod(0o660)
+
+
+def command(user, args, spoof=False):
+    # env -i prevents inherited CI credentials and Python path overrides.
+    env = ["PATH=/usr/bin:/bin", "PYTHONUTF8=1", "PYTHONDONTWRITEBYTECODE=1"]
+    if spoof:
+        env += ["USER=mtaoseng", "LOGNAME=mtaoseng", "SUDO_UID=" + str(pwd.getpwnam("mtaoseng").pw_uid)]
+    return ["/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env", "-i", *env,
+            str(ROOT / "venv/bin/python"), "-m", "mta_project.cli", "stock-correction", *args]
+
+
+def execute(user, args, spoof=False):
+    result = subprocess.run(command(user, args, spoof), cwd=ROOT, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, timeout=30)
+    return result.returncode, result.stdout, result.stderr
+
+
+def revoke_interactive():
+    master, slave = pty.openpty()
+    process = subprocess.Popen(command("mtaoseng", APPLY), cwd=ROOT, stdin=slave,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    os.close(slave)
+    stderr = bytearray()
+    try:
+        deadline = time.monotonic() + 15
+        while b"Confirm correction [y/N]: " not in stderr:
+            remaining = deadline - time.monotonic()
+            require(remaining > 0, "Confirmation prompt timeout")
+            ready, _, _ = select.select([process.stderr], [], [], remaining)
+            require(bool(ready), "Confirmation prompt absent")
+            chunk = os.read(process.stderr.fileno(), 4096)
+            require(bool(chunk), "CLI exited before prompt")
+            stderr.extend(chunk)
+        registry(disabled=True)
+        os.write(master, b"y\n")
+        stdout, tail = process.communicate(timeout=20)
+        return process.returncode, stdout.decode(), (stderr + tail).decode()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        os.close(master)
+        registry()
+
+
+def case(ident, user, args, expected, code, *, action=None, spoof=False, mutate=False):
+    started = time.monotonic()
+    before = snapshot(ROOT / "data/test.db")
+    dev_before = snapshot(ROOT / "data/dev.db")
+    row = dict(id=ident, actor=user, uid=pwd.getpwnam(user).pw_uid,
+               expected=expected, expected_exit=code, before=digest(before))
+    try:
+        rc, stdout, stderr = action() if action else execute(user, args, spoof)
+        row.update(exit_code=rc, stdout=stdout, stderr=stderr)
+        result = json.loads(stdout)
+        after = snapshot(ROOT / "data/test.db")
+        row.update(actual=result["status"], after=digest(after))
+        require(rc == code and result["status"] == expected, "Unexpected CLI result")
+        require(snapshot(ROOT / "data/dev.db") == dev_before, "DEV changed")
+        if mutate:
+            require({k for k in before if before[k] != after[k]} ==
+                    {"inventory", "stock_corrections"}, "Unexpected changed tables")
+            require(result["operator_id"] == user and result["new_quantity"] == 4
+                    and result["new_revision"] == 1, "Incorrect correction result")
+            with closing(sqlite3.connect(ROOT / "data/test.db")) as conn:
+                require(conn.execute("SELECT quantity,revision FROM inventory").fetchone() ==
+                        (4, 1), "Incorrect persisted inventory")
+        else:
+            require(after == before, "Read or denied operation changed DB")
+        row["status"] = "PASSED"
+    except Exception as error:
+        row.update(status="FAILED", issue=str(error))
+    finally:
+        row["duration_seconds"] = round(time.monotonic() - started, 6)
+        ROWS.append(row)
+    return row
+
+
+def main():
+    report = Path(sys.argv[1]).resolve()
+    require(sys.platform == "linux" and os.geteuid() == 0, "Linux root provisioning required")
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") ==
+            "github-hosted", "Hosted disposable runner required")
+    require(not CONFIG.exists() and not CONFIG.is_symlink() and not ROOT.exists()
+            and not ROOT.is_symlink(), "Existing installation; stop")
+    # Workflow provisions the fixed venv by copying a verified wheel into a
+    # root-owned installation after this preflight; see bootstrap contract.
+    raise RuntimeError("Bootstrap must call run_cases after creating the fresh stand")
+
+
+def run_cases(report):
+    """Called by the privileged bootstrap only after fresh-VM checks."""
+    for name in USERS:
+        account = pwd.getpwnam(name)
+        require(account.pw_uid != 0, "Privileged actor")
+        probe = subprocess.check_output(["/usr/sbin/runuser", "-u", name, "--",
+                                        "/usr/bin/id", "-u"], text=True).strip()
+        require(int(probe) == account.pw_uid, "Actor UID mismatch")
+    registry()
+    case("OS-01", "mtaoseng", PREVIEW, "preview", 0)
+    case("OS-02", "mtaosdev", PREVIEW, "preview", 0)
+    case("OS-03", "mtaosop", PREVIEW, "access_denied", 3)
+    case("OS-04", "mtaosnone", PREVIEW, "access_denied", 3)
+    case("OS-05", "mtaosoff", PREVIEW, "access_denied", 3)
+    try:
+        REGISTRY.chmod(0o666)
+        case("OS-06", "mtaoseng", PREVIEW, "access_denied", 3)
+    finally:
+        REGISTRY.chmod(0o644)
+    try:
+        CONFIG.chmod(0o777)
+        case("OS-07", "mtaoseng", PREVIEW, "access_denied", 3)
+    finally:
+        CONFIG.chmod(0o755)
+    case("OS-08", "mtaosnone", PREVIEW, "access_denied", 3, spoof=True)
+    case("OS-09", "mtaoseng", APPLY, "access_denied", 3, action=revoke_interactive)
+    case("OS-10", "mtaoseng", ["preview", "--environment", "PROD", "--format", "json", *ITEM],
+         "access_denied", 3)
+    case("OS-11-preview", "mtaoseng", PREVIEW, "preview", 0)
+    case("OS-11-apply", "mtaoseng", [*APPLY, "--yes"], "applied", 0, mutate=True)
+    case("OS-11-history", "mtaoseng", HISTORY, "found", 0)
+    case("OS-12", "mtaoseng", [*APPLY, "--yes"], "already_applied", 0)
+    passed = len(ROWS) == 14 and all(row["status"] == "PASSED" for row in ROWS)
+    write_json(report, dict(version=1, platform="linux", cases=ROWS,
+                            status="PASSED" if passed else "FAILED"))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    main()
