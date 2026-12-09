@@ -17,6 +17,15 @@ def main():
         with zipfile.ZipFile(wheel) as archive:
             archive.extractall(installed)
         env = {**os.environ, "PYTHONPATH": str(installed)}
+        import configparser
+
+        entries = list(installed.glob("*.dist-info/entry_points.txt"))
+        assert len(entries) == 1
+        metadata = configparser.ConfigParser()
+        metadata.read(entries[0], encoding="utf-8")
+        assert metadata["console_scripts"]["mta-cli"] == "mta_project.cli:main"
+        subprocess.run([sys.executable, "-m", "mta_project.cli", "--help"],
+                       cwd=root, env=env, check=True)
         code = """
 import sqlite3
 from pathlib import Path
