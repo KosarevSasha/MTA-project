@@ -1,0 +1,72 @@
+name: CLI-OS-01 Windows bootstrap pilot
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-cli-os-01-windows-bootstrap-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 4664f8512d853e970362dfa155462648889009b2
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Build exact target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory evidence | Out-Null
+          if ((git -C runner rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Runner SHA mismatch' }
+          if ((git -C target rev-parse HEAD) -ne '4664f8512d853e970362dfa155462648889009b2') { throw 'Target SHA mismatch' }
+          if ((git -C runner status --porcelain) -or (git -C target status --porcelain)) { throw 'Dirty checkout' }
+          uv --version | Set-Content evidence/uv-version.txt
+          uv python install 3.14.10
+          if ($LASTEXITCODE -ne 0) { throw 'Python install failed' }
+          uv python find 3.14.10 | Set-Content evidence/python-path.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Python lookup failed' }
+          Push-Location target
+          uv sync --locked --python 3.14.10 --group dev --group test
+          if ($LASTEXITCODE -ne 0) { throw 'Locked sync failed' }
+          uv build --wheel --out-dir ../evidence/wheel
+          if ($LASTEXITCODE -ne 0) { throw 'Wheel build failed' }
+          Pop-Location
+      - name: Bootstrap and native preview smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $py = (Get-Content evidence/python-path.txt -Raw).Trim()
+          $wheels = @(Get-ChildItem evidence/wheel -Filter *.whl)
+          if ($wheels.Count -ne 1) { throw 'Expected one wheel' }
+          & ./runner/engineering/platform_tests/cli_os_01/windows_bootstrap.ps1 -BasePython $py -Wheel $wheels[0].FullName -Report (Join-Path $PWD 'evidence/report.json') -RunnerSha $env:GITHUB_SHA -TargetSha '4664f8512d853e970362dfa155462648889009b2'
+      - name: Manifest
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory evidence -Force | Out-Null
+          $root = (Resolve-Path evidence).Path
+          $files = Get-ChildItem evidence -File -Recurse -Force | Where-Object {$_.Name -ne 'SHA256SUMS'}
+          $lines = foreach ($file in $files | Sort-Object FullName) {
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
+          }
+          $lines | Set-Content evidence/SHA256SUMS -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cli-os-01-windows-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
