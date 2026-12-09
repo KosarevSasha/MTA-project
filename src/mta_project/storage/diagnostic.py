@@ -270,3 +270,18 @@ class DiagnosticStore:
                     snapshot_status = "stored"
             self._verify_identity()
         return PersistedBatch(ids, inserted, duplicates, snapshot_status)
+
+    @contextmanager
+    def read_connection(self):
+        """One consistent read-only diagnostic transaction; never create a file."""
+        self._verify_identity()
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only=ON")
+            with conn:
+                conn.execute("BEGIN")
+                self._verify_identity()
+                self._verify_schema(conn)
+                yield conn
+                self._verify_identity()
+        self._verify_identity()
