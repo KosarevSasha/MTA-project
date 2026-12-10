@@ -145,3 +145,74 @@ def test_duplicate_in_batch_refused(store):
     b = batch()
     with pytest.raises(ValueError):
         store.persist(replace(b, events=b.events * 2))
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+@pytest.mark.parametrize("operational_suffix", ["", "-wal", "-shm", "-journal", ".maintenance.lock"])
+def test_symmetric_sidecar_path_collision(tmp_path, suffix, operational_suffix):
+    # All 15 pairs: choose names so a diagnostic sidecar and an operational
+    # reserved path coincide. No SQLite connection or file creation.
+    if operational_suffix and not suffix.endswith(operational_suffix):
+        # Distinct suffix strings cannot produce identical final components.
+        # Cover these pairs using a hardlink instead, with real file identity.
+        op = tmp_path / "commercial.db"
+        diag = tmp_path / "diagnostic.db"
+        reserved = op.with_name(op.name + operational_suffix)
+        reserved.write_bytes(b"operational sentinel")
+        alias = diag.with_name(diag.name + suffix)
+        alias.hardlink_to(reserved)
+        before = reserved.read_bytes()
+        with pytest.raises(DiagnosticStorageError):
+            DiagnosticStore(diag, op)
+        assert reserved.read_bytes() == alias.read_bytes() == before
+    else:
+        diag = tmp_path / "collision"
+        op = tmp_path / ("collision" + suffix.removesuffix(operational_suffix)) if operational_suffix else tmp_path / ("collision" + suffix)
+        with pytest.raises(DiagnosticStorageError):
+            DiagnosticStore(diag, op)
+        assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_diagnostic_sidecar_hardlink_to_operational_main(store, tmp_path, suffix):
+    diag = tmp_path / "alias.db"
+    sidecar = diag.with_name(diag.name + suffix)
+    before = store.operational_path.read_bytes()
+    sidecar.hardlink_to(store.operational_path)
+    with pytest.raises(DiagnosticStorageError):
+        DiagnosticStore(diag, store.operational_path)
+    assert store.operational_path.read_bytes() == sidecar.read_bytes() == before
+
+
+def test_late_sidecar_alias_rejected_before_connection(store):
+    sidecar = store.path.with_name(store.path.name + "-journal")
+    before = store.operational_path.read_bytes()
+    sidecar.hardlink_to(store.operational_path)
+    with pytest.raises(DiagnosticStorageError):
+        store.persist(batch())
+    with pytest.raises(DiagnosticStorageError), store.read_connection():
+        pytest.fail("Unsafe reader must not open")
+    assert store.operational_path.read_bytes() == sidecar.read_bytes() == before
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-shm", "-journal"])
+def test_diagnostic_sidecar_symlink_to_operational_main(store, tmp_path, suffix):
+    diag = tmp_path / "symlink.db"
+    sidecar = diag.with_name(diag.name + suffix)
+    try:
+        sidecar.symlink_to(store.operational_path)
+    except OSError as exc:
+        # Windows runners may lack symlink privilege; hardlink cases remain mandatory.
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege unavailable")
+        raise
+    before = store.operational_path.read_bytes()
+    with pytest.raises(DiagnosticStorageError):
+        DiagnosticStore(diag, store.operational_path)
+    assert store.operational_path.read_bytes() == before
+
+
+def test_distinct_paths_allowed(store):
+    assert store.persist(batch()).inserted == 1
+    with store.read_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM diag_events").fetchone()[0] == 1

@@ -124,13 +124,30 @@ class DiagnosticStore:
         self._check_separation()
 
     def _check_separation(self):
+        # Include both main files and every reserved sidecar. Resolve each
+        # independently, including dangling symlinks, and compare existing
+        # file identities to catch hardlinks. Never open SQLite on collision.
         op = self.operational_path.resolve()
-        reserved = [op, *(op.with_name(op.name + s) for s in ("-wal", "-shm", "-journal", ".maintenance.lock"))]
-        for other in reserved:
-            if self.path == other.resolve():
-                raise DiagnosticStorageError("Diagnostic path overlaps operational storage")
-            if self.path.exists() and other.exists() and os.path.samefile(self.path, other):
-                raise DiagnosticStorageError("Diagnostic file aliases operational storage")
+        diag = self.path.resolve()
+        suffixes = ("-wal", "-shm", "-journal")
+        operational = [op, *(op.with_name(op.name + s) for s in (*suffixes, ".maintenance.lock"))]
+        diagnostic = [diag, *(diag.with_name(diag.name + s) for s in suffixes)]
+        try:
+            for candidate in diagnostic:
+                resolved = candidate.resolve()
+                for other in operational:
+                    if resolved == other.resolve():
+                        raise DiagnosticStorageError("Diagnostic path overlaps operational storage")
+                    try:
+                        aliases = os.path.samefile(candidate, other)
+                    except FileNotFoundError:
+                        aliases = False
+                    if aliases:
+                        raise DiagnosticStorageError("Diagnostic file aliases operational storage")
+        except (OSError, RuntimeError) as exc:
+            if isinstance(exc, DiagnosticStorageError):
+                raise
+            raise DiagnosticStorageError("Unable to verify storage separation") from exc
 
     def _verify_identity(self):
         self._check_separation()
