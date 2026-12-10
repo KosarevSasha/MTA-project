@@ -1,0 +1,182 @@
+﻿2026-12-10T06:28:35.9604206Z Current runner version: '2.338.2'
+2026-12-10T06:28:35.9625052Z ##[group]Runner Image Provisioner
+2026-12-10T06:28:35.9625858Z Hosted Compute Agent
+2026-12-10T06:28:35.9626496Z Version: 20261111.635
+2026-12-10T06:28:35.9627245Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-10T06:28:35.9627988Z Build Date: 2026-11-11T01:49:01Z
+2026-12-10T06:28:35.9628762Z Worker ID: {1976833d-e492-4e35-9ef3-14462ee9e91f}
+2026-12-10T06:28:35.9629541Z Region: eastus
+2026-12-10T06:28:35.9630117Z Cloud: Azure
+2026-12-10T06:28:35.9630694Z ##[endgroup]
+2026-12-10T06:28:35.9632426Z ##[group]Operating System
+2026-12-10T06:28:35.9633154Z Microsoft Windows Server 2025
+2026-12-10T06:28:35.9633812Z 10.0.26100
+2026-12-10T06:28:35.9634420Z Datacenter
+2026-12-10T06:28:35.9635004Z ##[endgroup]
+2026-12-10T06:28:35.9635575Z ##[group]Runner Image
+2026-12-10T06:28:35.9636586Z Image: windows-2025-vs2026
+2026-12-10T06:28:35.9637475Z Version: 20261129.326.1
+2026-12-10T06:28:35.9639198Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-10T06:28:35.9641384Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-10T06:28:35.9642733Z ##[endgroup]
+2026-12-10T06:28:35.9643947Z ##[group]GITHUB_TOKEN Permissions
+2026-12-10T06:28:35.9646277Z Contents: read
+2026-12-10T06:28:35.9646992Z Metadata: read
+2026-12-10T06:28:35.9647570Z ##[endgroup]
+2026-12-10T06:28:35.9649945Z Secret source: Actions
+2026-12-10T06:28:35.9650914Z Cache mode: write
+2026-12-10T06:28:35.9652054Z Prepare workflow directory
+2026-12-10T06:28:36.0001789Z Prepare all required actions
+2026-12-10T06:28:36.0057982Z Getting action download info
+2026-12-10T06:28:36.2472156Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-10T06:28:36.3527884Z Download action repository 'astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e' (SHA:d0cc045d04ccac9d8b7881df0226f9e82c39688e)
+2026-12-10T06:28:36.6773855Z Complete job name: probe
+2026-12-10T06:28:36.8271927Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+2026-12-10T06:28:36.8273110Z with:
+2026-12-10T06:28:36.8273550Z   ref: c6a77e76840dbbb68daeb7df8e45268dca9a814f
+2026-12-10T06:28:36.8274080Z   persist-credentials: false
+2026-12-10T06:28:36.8274552Z   repository: KosarevSasha/MTA-project
+2026-12-10T06:28:36.8278043Z   token: ***
+2026-12-10T06:28:36.8278589Z   ssh-strict: true
+2026-12-10T06:28:36.8279007Z   ssh-user: git
+2026-12-10T06:28:36.8279383Z   clean: true
+2026-12-10T06:28:36.8279789Z   sparse-checkout-cone-mode: true
+2026-12-10T06:28:36.8280387Z   fetch-depth: 1
+2026-12-10T06:28:36.8280809Z   fetch-tags: false
+2026-12-10T06:28:36.8281213Z   show-progress: true
+2026-12-10T06:28:36.8281606Z   lfs: false
+2026-12-10T06:28:36.8281982Z   submodules: false
+2026-12-10T06:28:36.8282386Z   set-safe-directory: true
+2026-12-10T06:28:36.8282822Z   allow-unsafe-pr-checkout: false
+2026-12-10T06:28:36.8283541Z ##[endgroup]
+2026-12-10T06:28:36.9485634Z Syncing repository: KosarevSasha/MTA-project
+2026-12-10T06:28:36.9487513Z ##[group]Getting Git version info
+2026-12-10T06:28:36.9488139Z Working directory is 'D:\a\MTA-project\MTA-project'
+2026-12-10T06:28:37.0141003Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-10T06:28:37.3418060Z git version 2.56.1.windows.1
+2026-12-10T06:28:37.3467839Z ##[endgroup]
+2026-12-10T06:28:37.3486367Z Temporarily overriding HOME='D:\a\_temp\2dbe9160-e5f9-4a37-91d2-84266f6d0210' before making global git config changes
+2026-12-10T06:28:37.3488142Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T06:28:37.3495567Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\MTA-project\MTA-project
+2026-12-10T06:28:37.4081578Z Deleting the contents of 'D:\a\MTA-project\MTA-project'
+2026-12-10T06:28:37.4086521Z ##[group]Initializing the repository
+2026-12-10T06:28:37.4094058Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\MTA-project\MTA-project
+2026-12-10T06:28:37.4810367Z Initialized empty Git repository in D:/a/MTA-project/MTA-project/.git/
+2026-12-10T06:28:37.4854157Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/KosarevSasha/MTA-project
+2026-12-10T06:28:37.5405868Z ##[endgroup]
+2026-12-10T06:28:37.5406987Z ##[group]Disabling automatic garbage collection
+2026-12-10T06:28:37.5413179Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-10T06:28:37.5746129Z ##[endgroup]
+2026-12-10T06:28:37.5747171Z ##[group]Setting up auth
+2026-12-10T06:28:37.5756113Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T06:28:37.6068856Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-10T06:28:38.8438233Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T06:28:38.8737651Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-10T06:28:39.3315725Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T06:28:39.3607869Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-10T06:28:39.8250228Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-10T06:28:39.8574027Z ##[endgroup]
+2026-12-10T06:28:39.8574766Z ##[group]Fetching the repository
+2026-12-10T06:28:39.8586953Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin c6a77e76840dbbb68daeb7df8e45268dca9a814f
+2026-12-10T06:28:40.9483369Z From https://github.com/KosarevSasha/MTA-project
+2026-12-10T06:28:40.9483964Z  * branch            c6a77e76840dbbb68daeb7df8e45268dca9a814f -> FETCH_HEAD
+2026-12-10T06:28:40.9517917Z ##[endgroup]
+2026-12-10T06:28:40.9518481Z ##[group]Determining the checkout info
+2026-12-10T06:28:40.9519970Z ##[endgroup]
+2026-12-10T06:28:40.9528049Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-10T06:28:40.9945320Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-10T06:28:41.0262450Z ##[group]Checking out the ref
+2026-12-10T06:28:41.0271052Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force c6a77e76840dbbb68daeb7df8e45268dca9a814f
+2026-12-10T06:28:41.1676300Z Note: switching to 'c6a77e76840dbbb68daeb7df8e45268dca9a814f'.
+2026-12-10T06:28:41.1676932Z 
+2026-12-10T06:28:41.1677265Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-10T06:28:41.1678450Z changes and commit them, and you can discard any commits you make in this
+2026-12-10T06:28:41.1679224Z state without impacting any branches by switching back to a branch.
+2026-12-10T06:28:41.1679886Z 
+2026-12-10T06:28:41.1680175Z If you want to create a new branch to retain commits you create, you may
+2026-12-10T06:28:41.1680837Z do so (now or later) by using -c with the switch command. Example:
+2026-12-10T06:28:41.1681192Z 
+2026-12-10T06:28:41.1681433Z   git switch -c <new-branch-name>
+2026-12-10T06:28:41.1681676Z 
+2026-12-10T06:28:41.1681855Z Or undo this operation with:
+2026-12-10T06:28:41.1682120Z 
+2026-12-10T06:28:41.1682248Z   git switch -
+2026-12-10T06:28:41.1682460Z 
+2026-12-10T06:28:41.1682737Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-10T06:28:41.1684029Z 
+2026-12-10T06:28:41.1684387Z HEAD is now at c6a77e7 test: verify DS04 evidence and exercise F09 failure output
+2026-12-10T06:28:41.1751569Z ##[endgroup]
+2026-12-10T06:28:41.2127682Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-10T06:28:41.2395450Z c6a77e76840dbbb68daeb7df8e45268dca9a814f
+2026-12-10T06:28:41.2430200Z ##[group]Removing auth
+2026-12-10T06:28:41.2436615Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T06:28:41.2728416Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-10T06:28:41.7316869Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T06:28:41.7587320Z http.https://github.com/.extraheader
+2026-12-10T06:28:41.7628336Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-10T06:28:41.7935123Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-10T06:28:42.2603086Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T06:28:42.2962966Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-10T06:28:42.7645266Z ##[endgroup]
+2026-12-10T06:28:42.8061519Z ##[group]Run astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+2026-12-10T06:28:42.8062058Z with:
+2026-12-10T06:28:42.8062277Z   version: 0.13.13
+2026-12-10T06:28:42.8062534Z   enable-cache: false
+2026-12-10T06:28:42.8062795Z   activate-environment: false
+2026-12-10T06:28:42.8063155Z   working-directory: D:\a\MTA-project\MTA-project
+2026-12-10T06:28:42.8063538Z   server-url: https://github.com
+2026-12-10T06:28:42.8067341Z   github-token: ***
+2026-12-10T06:28:42.8068051Z   cache-dependency-glob: **/*requirements*.txt
+**/*requirements*.in
+**/*constraints*.txt
+**/*constraints*.in
+**/pyproject.toml
+**/uv.lock
+**/*.py.lock
+
+2026-12-10T06:28:42.8068827Z   restore-cache: true
+2026-12-10T06:28:42.8069073Z   save-cache: true
+2026-12-10T06:28:42.8069306Z   prune-cache: true
+2026-12-10T06:28:42.8069562Z   ignore-nothing-to-cache: false
+2026-12-10T06:28:42.8069872Z   ignore-empty-workdir: false
+2026-12-10T06:28:42.8070156Z   add-problem-matchers: true
+2026-12-10T06:28:42.8070475Z ##[endgroup]
+2026-12-10T06:28:42.9762963Z (node:6548) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T06:28:42.9763524Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T06:28:42.9779341Z manifest-file not provided, reading from local file.
+2026-12-10T06:28:42.9818523Z manifest-file does not contain version 0.13.13, arch x86_64, platform pc-windows-msvc. Falling back to GitHub releases.
+2026-12-10T06:28:42.9819604Z Downloading uv from "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip" ...
+2026-12-10T06:28:43.3264569Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command "$ErrorActionPreference = 'Stop' ; try { Add-Type -AssemblyName System.IO.Compression.ZipFile } catch { } ; try { [System.IO.Compression.ZipFile]::ExtractToDirectory('D:\a\_temp\a8b0aee8-9b16-4486-99f7-2d9033ac2046.zip', 'D:\a\_temp\59e1590d-8a9a-45bc-aec3-1bcc7d23f85c', $true) } catch { if (($_.Exception.GetType().FullName -eq 'System.Management.Automation.MethodException') -or ($_.Exception.GetType().FullName -eq 'System.Management.Automation.RuntimeException') ){ Expand-Archive -LiteralPath 'D:\a\_temp\a8b0aee8-9b16-4486-99f7-2d9033ac2046.zip' -DestinationPath 'D:\a\_temp\59e1590d-8a9a-45bc-aec3-1bcc7d23f85c' -Force } else { throw $_ } } ;"
+2026-12-10T06:28:43.7923949Z Set UV_TOOL_BIN_DIR to D:\a\_temp\uv-tool-bin-dir
+2026-12-10T06:28:43.7927106Z Added D:\a\_temp\uv-tool-bin-dir to the path
+2026-12-10T06:28:43.7932865Z Added C:\hostedtoolcache\windows\uv\0.13.13\x86_64 to the path
+2026-12-10T06:28:43.7935152Z Set UV_TOOL_DIR to D:\a\_temp\uv-tool-dir
+2026-12-10T06:28:43.7955172Z Set UV_CACHE_DIR to D:\a\_temp\setup-uv-cache
+2026-12-10T06:28:43.7955438Z Successfully installed uv version 0.13.13
+2026-12-10T06:28:43.8186375Z ##[group]Run uv run --no-project --python 3.14.10 python engineering/platform_tests/diag_f09_probe.py
+2026-12-10T06:28:43.8187040Z [36;1muv run --no-project --python 3.14.10 python engineering/platform_tests/diag_f09_probe.py[0m
+2026-12-10T06:28:43.8187436Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-10T06:28:43.8775056Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-10T06:28:43.8775386Z env:
+2026-12-10T06:28:43.8775567Z   UV_TOOL_BIN_DIR: D:\a\_temp\uv-tool-bin-dir
+2026-12-10T06:28:43.8775795Z   UV_TOOL_DIR: D:\a\_temp\uv-tool-dir
+2026-12-10T06:28:43.8775996Z   UV_CACHE_DIR: D:\a\_temp\setup-uv-cache
+2026-12-10T06:28:43.8776203Z ##[endgroup]
+2026-12-10T06:28:46.6851947Z DIAG-F09 PASS: failure preserved, UTF-8 output, raw log intact, static gates executed
+2026-12-10T06:28:46.8029947Z Post job cleanup.
+2026-12-10T06:28:46.9268240Z (node:9444) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T06:28:46.9268796Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T06:28:46.9544923Z Post job cleanup.
+2026-12-10T06:28:47.0840282Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-10T06:28:47.1120510Z git version 2.56.1.windows.1
+2026-12-10T06:28:47.1183254Z Temporarily overriding HOME='D:\a\_temp\fdecd1c4-ae17-4aad-a5f6-ecd14f5b2765' before making global git config changes
+2026-12-10T06:28:47.1184170Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T06:28:47.1195256Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\MTA-project\MTA-project
+2026-12-10T06:28:47.1510227Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T06:28:47.1835265Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-10T06:28:47.6801761Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T06:28:47.7150648Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-10T06:28:48.1669001Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T06:28:48.1958556Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-10T06:28:48.6404986Z Cleaning up orphan processes
+2026-12-10T06:28:48.6510675Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@11d5960a326750d5838078e36cf38b85af677262, astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

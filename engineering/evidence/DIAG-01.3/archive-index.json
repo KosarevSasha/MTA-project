@@ -1,0 +1,378 @@
+{
+  "scope": "DIAG-01.3",
+  "verified_date": "2026-12-10",
+  "target_sha": "abd1ecbdd4191208518ebd737cdbddc62545bf48",
+  "bundle": {
+    "name": "DIAG-01.3_Evidence_2026-12-10.zip",
+    "bytes": 4262565,
+    "sha256": "2095dd6407463a1ae2511e7e44ab1a64e8f15c222e3b7a05440d67b489f63a2b",
+    "storage": "personal Library, uploaded successfully; not GitHub raw ZIP storage"
+  },
+  "verification": "45/45 SHA256 matched GitHub metadata; 45/45 ZIP CRC passed; 18 internal checksum lists and 28 JUnit XML checked; complete manifest included in bundle.",
+  "archives": [
+    {
+      "run_id": 48273227323,
+      "artifact_id": 16269175574,
+      "sha256": "88ccbe6de16e7adc1420e0cae9d315d1aa64039c69733e2231a3764cefc9a218",
+      "bytes": 1730,
+      "role": "acceptance",
+      "file": "originals/48273227323/16269175574.zip"
+    },
+    {
+      "run_id": 48273227323,
+      "artifact_id": 16267418396,
+      "sha256": "8a187345229172e2bf5856298a0b89efd70400f3eb176346f8b83dce14327948",
+      "bytes": 1775,
+      "role": "acceptance",
+      "file": "originals/48273227323/16267418396.zip"
+    },
+    {
+      "run_id": 48279282018,
+      "artifact_id": 16271686344,
+      "sha256": "40453a7add3213b525252610b148c57497df054933d888f815dff83f3aaeefa6",
+      "bytes": 2100,
+      "role": "acceptance",
+      "file": "originals/48279282018/16271686344.zip"
+    },
+    {
+      "run_id": 48279282018,
+      "artifact_id": 16271028115,
+      "sha256": "5276fc8aab288173e9da195498661d49612b74883921ec53d908e304d8faf278",
+      "bytes": 1995,
+      "role": "acceptance",
+      "file": "originals/48279282018/16271028115.zip"
+    },
+    {
+      "run_id": 48283375319,
+      "artifact_id": 16273790076,
+      "sha256": "2acd0921b7511b6f1ba0797e3203cec216fe7ddba215f4da5a93045104e57fdc",
+      "bytes": 2451,
+      "role": "acceptance",
+      "file": "originals/48283375319/16273790076.zip"
+    },
+    {
+      "run_id": 48283375319,
+      "artifact_id": 16271858284,
+      "sha256": "bc9eff8a2f6df29955b9a5b41d37487499c54c6379f4bdbe79f29d3a052e58b3",
+      "bytes": 2374,
+      "role": "acceptance",
+      "file": "originals/48283375319/16271858284.zip"
+    },
+    {
+      "run_id": 48286635343,
+      "artifact_id": 16274272910,
+      "sha256": "6aa593b10e78cb5813f60e4ee2aba937b01bc0061408d7ef1845bdc64f2b3a0b",
+      "bytes": 4256,
+      "role": "acceptance",
+      "file": "originals/48286635343/16274272910.zip"
+    },
+    {
+      "run_id": 48286635343,
+      "artifact_id": 16273919230,
+      "sha256": "ca87b4f67ae4292c0ff7601696cbb47a68ba05120065fe571c007edf8def9ab7",
+      "bytes": 4386,
+      "role": "acceptance",
+      "file": "originals/48286635343/16273919230.zip"
+    },
+    {
+      "run_id": 48488946919,
+      "artifact_id": 16373776824,
+      "sha256": "5a3e50b285d2200db7227ed3c925fdd8477b229c20bd55450f6e1414ca9f3b99",
+      "bytes": 750975,
+      "role": "acceptance",
+      "file": "originals/48488946919/16373776824.zip"
+    },
+    {
+      "run_id": 48491592757,
+      "artifact_id": 16375595836,
+      "sha256": "8b2fd10afea41e262ca55e33b396f62f11340d4b2add9f5477095b4ada84dc89",
+      "bytes": 582030,
+      "role": "acceptance",
+      "file": "originals/48491592757/16375595836.zip"
+    },
+    {
+      "run_id": 48497123612,
+      "artifact_id": 16379690135,
+      "sha256": "03fb9dc669df51bd776f504cdd5b5cae8646e32d5b842b5219633548501fb462",
+      "bytes": 15437,
+      "role": "acceptance",
+      "file": "originals/48497123612/16379690135.zip"
+    },
+    {
+      "run_id": 48497123612,
+      "artifact_id": 16377687600,
+      "sha256": "b94193b345c83b91018c696582a305f8fd0e0e0a5bbd20bb852d1cc1e1ceabdd",
+      "bytes": 15792,
+      "role": "acceptance",
+      "file": "originals/48497123612/16377687600.zip"
+    },
+    {
+      "run_id": 48497123612,
+      "artifact_id": 16377107571,
+      "sha256": "ac65c27cdb6dcb28e9eb37812fba7e50fcc0f3b900f137c1c378e464af8a04a4",
+      "bytes": 15012,
+      "role": "acceptance",
+      "file": "originals/48497123612/16377107571.zip"
+    },
+    {
+      "run_id": 48497123612,
+      "artifact_id": 16376374256,
+      "sha256": "031c0c3169ef86b3225041b8a4d53a4538bbfba527c960bfa77271913d246bcf",
+      "bytes": 14312,
+      "role": "acceptance",
+      "file": "originals/48497123612/16376374256.zip"
+    },
+    {
+      "run_id": 48500228597,
+      "artifact_id": 16380821733,
+      "sha256": "a9d3d9ecbafacfb8e696d58c2363a806562992b2617acddb8eb25eec2b2909ce",
+      "bytes": 2336,
+      "role": "acceptance",
+      "file": "originals/48500228597/16380821733.zip"
+    },
+    {
+      "run_id": 48500228597,
+      "artifact_id": 16380222499,
+      "sha256": "3d86384c984c44b0fa03aaa4fcf8cf919eefda642216b35bdd140fe6dadb0789",
+      "bytes": 2425,
+      "role": "acceptance",
+      "file": "originals/48500228597/16380222499.zip"
+    },
+    {
+      "run_id": 48500228597,
+      "artifact_id": 16380062840,
+      "sha256": "d6ffe9ad11915ef7ca90f754962bfea057add2148d9d59fa8e6354f19477f426",
+      "bytes": 2428,
+      "role": "acceptance",
+      "file": "originals/48500228597/16380062840.zip"
+    },
+    {
+      "run_id": 48500228597,
+      "artifact_id": 16379013034,
+      "sha256": "e00924b55fac9270ac215d1182f00dfd2c257b88ff2e4b33dd8209a441dabab7",
+      "bytes": 2338,
+      "role": "acceptance",
+      "file": "originals/48500228597/16379013034.zip"
+    },
+    {
+      "run_id": 48272338569,
+      "artifact_id": 16269025262,
+      "sha256": "2d8aa915eaa6f7412597850a5c7b136343986754bd6000e0260609794f80a907",
+      "bytes": 2287,
+      "role": "historical",
+      "file": "originals/48272338569/16269025262.zip"
+    },
+    {
+      "run_id": 48272338569,
+      "artifact_id": 16268450941,
+      "sha256": "2f5124a03b82aca407b40e07db0bf85e564160eb670d7f678d643b135f88e54d",
+      "bytes": 2336,
+      "role": "historical",
+      "file": "originals/48272338569/16268450941.zip"
+    },
+    {
+      "run_id": 48278540997,
+      "artifact_id": 16269589029,
+      "sha256": "17eb488f5cf48891f0b98ed2c24ea905f05882e6ba9ff6fcddd3d5c75f6d7766",
+      "bytes": 5805,
+      "role": "historical",
+      "file": "originals/48278540997/16269589029.zip"
+    },
+    {
+      "run_id": 48278540997,
+      "artifact_id": 16269388905,
+      "sha256": "ff611d1ee577537f097711e50486b2ab4b39e487eb4110fa989afc6e7eb72ede",
+      "bytes": 5689,
+      "role": "historical",
+      "file": "originals/48278540997/16269388905.zip"
+    },
+    {
+      "run_id": 48282778606,
+      "artifact_id": 16273535018,
+      "sha256": "971071cc5a0dd40e5c89aa833eb1754ca76daa40e84a389bbea81257cb09d206",
+      "bytes": 3103,
+      "role": "historical",
+      "file": "originals/48282778606/16273535018.zip"
+    },
+    {
+      "run_id": 48282778606,
+      "artifact_id": 16273515367,
+      "sha256": "165117a47bc9369d2bef906987eff171e6b10f99f62c41f372d295eaaf582999",
+      "bytes": 3235,
+      "role": "historical",
+      "file": "originals/48282778606/16273515367.zip"
+    },
+    {
+      "run_id": 48284681928,
+      "artifact_id": 16273047933,
+      "sha256": "41dc666e0954608bc6ce2e558c467eace9de94402bb81a0285392c121b76e424",
+      "bytes": 751,
+      "role": "historical",
+      "file": "originals/48284681928/16273047933.zip"
+    },
+    {
+      "run_id": 48284681928,
+      "artifact_id": 16272913178,
+      "sha256": "3be004884f11f8a3e60643b96dc58d92c63e8f7f1060027acafbae94a8529da8",
+      "bytes": 775,
+      "role": "historical",
+      "file": "originals/48284681928/16272913178.zip"
+    },
+    {
+      "run_id": 48285906456,
+      "artifact_id": 16274003010,
+      "sha256": "fdb5df3819b8535146057bc9155d80b500845706756485335cd0c90a9288398f",
+      "bytes": 38967,
+      "role": "historical",
+      "file": "originals/48285906456/16274003010.zip"
+    },
+    {
+      "run_id": 48285906456,
+      "artifact_id": 16273727710,
+      "sha256": "6df6ec8dfa72e3bce2d5780fa296ef28c0fab4dba6c83f10a4f6d856801d1529",
+      "bytes": 4263,
+      "role": "historical",
+      "file": "originals/48285906456/16273727710.zip"
+    },
+    {
+      "run_id": 48488495058,
+      "artifact_id": 16373292125,
+      "sha256": "5cf7903e6d55f44d0cf8d900dc854acc306ec8ce8f7f4a0eec7f8859d82e12fc",
+      "bytes": 379136,
+      "role": "historical",
+      "file": "originals/48488495058/16373292125.zip"
+    },
+    {
+      "run_id": 48489855712,
+      "artifact_id": 16373273578,
+      "sha256": "ed27857b0470e78a4e369429be6d41c7439a9568c2c8d7976b11186bf2d54e2c",
+      "bytes": 458908,
+      "role": "historical",
+      "file": "originals/48489855712/16373273578.zip"
+    },
+    {
+      "run_id": 48490828323,
+      "artifact_id": 16374349769,
+      "sha256": "3c6ebeefc8407831c63420ed680e7b730859056369a58c1296aaee8e1b80a4a1",
+      "bytes": 457875,
+      "role": "historical",
+      "file": "originals/48490828323/16374349769.zip"
+    },
+    {
+      "run_id": 48492358937,
+      "artifact_id": 16375956588,
+      "sha256": "03d7f675cbf10abe20b73d0d338b1400b96266c55d0aa926a013f7625f5cabeb",
+      "bytes": 15726,
+      "role": "historical",
+      "file": "originals/48492358937/16375956588.zip"
+    },
+    {
+      "run_id": 48492358937,
+      "artifact_id": 16375905761,
+      "sha256": "889956027e5728621092dd7d95047b00fabb6778dc451140c9217fbb3d8f08d4",
+      "bytes": 14061,
+      "role": "historical",
+      "file": "originals/48492358937/16375905761.zip"
+    },
+    {
+      "run_id": 48492358937,
+      "artifact_id": 16375738287,
+      "sha256": "2222216cd8d39ecef2b4e33303e2fbc8e295d4ab0036bc6963adf2d4f1b36e32",
+      "bytes": 15810,
+      "role": "historical",
+      "file": "originals/48492358937/16375738287.zip"
+    },
+    {
+      "run_id": 48492358937,
+      "artifact_id": 16375597280,
+      "sha256": "38ecec8def6692951975dd655480cdcb2d458d7aaae6b09e07b14852f1073b2f",
+      "bytes": 14049,
+      "role": "historical",
+      "file": "originals/48492358937/16375597280.zip"
+    },
+    {
+      "run_id": 48494844309,
+      "artifact_id": 16377405028,
+      "sha256": "398db538721fa1a561dd1e79f14e5d048b8debd01ddf23f21a1292ebb9cec6e0",
+      "bytes": 15705,
+      "role": "historical",
+      "file": "originals/48494844309/16377405028.zip"
+    },
+    {
+      "run_id": 48494844309,
+      "artifact_id": 16377400387,
+      "sha256": "8b12f1d4dbe6099efb63c488667f6779a7580f5846e88dd2e214422ff58be6ac",
+      "bytes": 15889,
+      "role": "historical",
+      "file": "originals/48494844309/16377400387.zip"
+    },
+    {
+      "run_id": 48494844309,
+      "artifact_id": 16376866545,
+      "sha256": "243744487b2a34b21685d58cb9a0d9fc4baad3f815b4121748313b36ff645c58",
+      "bytes": 14397,
+      "role": "historical",
+      "file": "originals/48494844309/16376866545.zip"
+    },
+    {
+      "run_id": 48494844309,
+      "artifact_id": 16376641090,
+      "sha256": "8f66ae595803048f456fcf8b51e9d9cfcffd5a398a9ee460836d59c0b2c1c5db",
+      "bytes": 14457,
+      "role": "historical",
+      "file": "originals/48494844309/16376641090.zip"
+    },
+    {
+      "run_id": 48499265932,
+      "artifact_id": 16380705660,
+      "sha256": "f423db872624cd8d13e3a1bb592807c1f85b6b91997328e774f8274b96fe984b",
+      "bytes": 415,
+      "role": "historical",
+      "file": "originals/48499265932/16380705660.zip"
+    },
+    {
+      "run_id": 48499265932,
+      "artifact_id": 16380575704,
+      "sha256": "f70e4ad97a3cfb4351430a4c0066907b978cf2ca1852cb7cf406f073e9eac310",
+      "bytes": 415,
+      "role": "historical",
+      "file": "originals/48499265932/16380575704.zip"
+    },
+    {
+      "run_id": 48499265932,
+      "artifact_id": 16380266055,
+      "sha256": "727bf9a05095f33e1a26afe263a70e368449722a7a82d0f9ccbe90675047d013",
+      "bytes": 423,
+      "role": "historical",
+      "file": "originals/48499265932/16380266055.zip"
+    },
+    {
+      "run_id": 48499265932,
+      "artifact_id": 16379990820,
+      "sha256": "8849ea90ac9c58ee3e9ee9c686c23453b2836f0256eb08a34c4d81f362aa7084",
+      "bytes": 423,
+      "role": "historical",
+      "file": "originals/48499265932/16379990820.zip"
+    },
+    {
+      "run_id": 48502209750,
+      "artifact_id": 16379314644,
+      "sha256": "a74445b1def0b08d5e62e8b8a62e1b8d01f3783e0d0fd58a436036f1a07e75cc",
+      "bytes": 747682,
+      "role": "acceptance",
+      "file": "originals/48502209750/16379314644.zip"
+    },
+    {
+      "run_id": 48502209750,
+      "artifact_id": 16380638698,
+      "sha256": "9266a51bfbfe3f47be9ed18c227e27a4643893ab146e72e69039894965b3d03e",
+      "bytes": 583399,
+      "role": "acceptance",
+      "file": "originals/48502209750/16380638698.zip"
+    }
+  ],
+  "log_only_runs": [
+    48487637333,
+    48488374404
+  ]
+}
