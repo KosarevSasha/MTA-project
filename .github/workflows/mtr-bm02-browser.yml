@@ -1,0 +1,47 @@
+name: BM-02 Chromium extended engineering monitor pilot
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-bm02-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 07d616466d62174f4f60faa992458ac3e3435541
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Run browser pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          export BM_EVIDENCE="$PWD/evidence"
+          exec > >(tee "$BM_EVIDENCE/setup-and-run.log") 2>&1
+          test "$(git -C runner rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C target rev-parse HEAD)" = 07d616466d62174f4f60faa992458ac3e3435541
+          cd target
+          uv sync --locked --python 3.14.10 --group dev --group test
+          uv pip install playwright==1.51.0
+          uv run --no-sync python -m playwright install --with-deps chromium
+          uv run --no-sync python -u ../runner/engineering/platform_tests/bm02.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bm02-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
