@@ -1,4 +1,4 @@
-name: DIAG-INT-01 integration and regression pilot
+name: DIAG-INT-01 integration and regression correction 1
 on:
   push:
     branches: [engineering/test-runner]
@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 07d616466d62174f4f60faa992458ac3e3435541
+          ref: abd1ecbdd4191208518ebd737cdbddc62545bf48
           path: target
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
@@ -38,7 +38,7 @@ jobs:
           $env:PYTHONUTF8 = '1'
           $env:PYTHONIOENCODING = 'utf-8'
           if ((git -C runner rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
-          if ((git -C target rev-parse HEAD) -ne '07d616466d62174f4f60faa992458ac3e3435541') { exit 1 }
+          if ((git -C target rev-parse HEAD) -ne 'abd1ecbdd4191208518ebd737cdbddc62545bf48') { exit 1 }
           Set-Location target
           uv sync --locked --python 3.14.10 --group dev --group test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -46,8 +46,12 @@ jobs:
           $integration = $LASTEXITCODE
           uv run --no-sync python -m pytest -q --http-schema=${{ matrix.schema }} --junitxml="$env:INT_EVIDENCE/pytest.xml" 2>&1 | Tee-Object "$env:INT_EVIDENCE/pytest.log"
           $regression = $LASTEXITCODE
-          Write-Host "INT01 exit=$integration regression exit=$regression"
-          if ($integration -ne 0 -or $regression -ne 0) { exit 1 }
+          uv run --no-sync ruff check src/mta_project/storage/diagnostic.py tests/test_diagnostic_storage.py
+          $ruff = $LASTEXITCODE
+          uv run --no-sync ty check src/mta_project/storage/diagnostic.py tests/test_diagnostic_storage.py
+          $ty = $LASTEXITCODE
+          Write-Host "INT01 exit=$integration regression exit=$regression ruff=$ruff ty=$ty"
+          if ($integration -ne 0 -or $regression -ne 0 -or $ruff -ne 0 -or $ty -ne 0) { exit 1 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
