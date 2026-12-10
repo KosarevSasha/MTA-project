@@ -1,4 +1,4 @@
-name: DIAG-INT-02 capacity and restart pilot
+name: DIAG-INT-02 capacity and restart correction 1
 on:
   push:
     branches: [engineering/test-runner]
@@ -6,7 +6,18 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compile scenario before matrix
+        run: python3 -m py_compile engineering/platform_tests/diag_int02.py
   integration:
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:

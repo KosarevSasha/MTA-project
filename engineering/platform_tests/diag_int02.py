@@ -1,4 +1,4 @@
-"""DIAG-INT-01: isolated real HTTP/SQLite coexistence and safe path probes."""
+"""DIAG-INT-02: isolated SQLite capacity and restart recovery."""
 import hashlib
 import http.cookiejar
 import json
@@ -82,11 +82,12 @@ with tempfile.TemporaryDirectory() as tmp:
         "import os\n"
         "diagnostic.DiagnosticStore = lambda path, operational_path: DiagnosticStore(path, operational_path, limit=int(os.environ['BENCH_DIAG_LIMIT']))\n"
         "from mta_project.mta_server import app\n",encoding="utf-8")
+    compile(entry.read_text(encoding="utf-8"), str(entry), "exec")
     salt=b"int02-test-salt"
     password="int02-test-only"
     digest=hashlib.pbkdf2_hmac("sha256",password.encode(),salt,200000).hex()
     env=dict(os.environ,MTA_DB_PATH=str(op),MTA_DIAG_DB_PATH=str(diag),MTA_DIAG_ENVIRONMENT="TEST",
-             MTA_DEVICE_KEYS=json.dumps({"MTA-001":key}),MTA_ADMIN_PASSWORD_HASH=f"pbkdf2_sha256$200000${salt.hex()}${digest}",MTA_SESSION_SECRET="s"*48",MTA_HTTPS="0")
+             MTA_DEVICE_KEYS=json.dumps({"MTA-001":key}),MTA_ADMIN_PASSWORD_HASH=f"pbkdf2_sha256$200000${salt.hex()}${digest}",MTA_SESSION_SECRET="s"*48,MTA_HTTPS="0")
     def start(limit,label):
         log=(out/f"server-{label}.log").open("wb")
         try:
