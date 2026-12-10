@@ -1,4 +1,4 @@
-name: BM-02 Chromium extended engineering monitor pilot
+name: BM-02 Chromium extended engineering monitor correction 1
 on:
   push:
     branches: [engineering/test-runner]

@@ -76,19 +76,41 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.set_default_timeout(12000)
             expect.set_options(timeout=12000)
-            def settled():
-                # Completion of the remote request is observed by waiting for the
-                # browser's pending fetches to finish, not arbitrary sleep.
-                page.wait_for_load_state("networkidle")
-                expect(page.locator("#status")).to_contain_text("Данные прочитаны")
+            responses=[]
+            def record_response(response):
+                if "/api/v1/diagnostics/" in response.url:
+                    responses.append(response)
+            page.on("response",record_response)
             def seqs():
                 return page.locator("#events tr td:first-child").all_text_contents()
+            def journal(expected, boot, after, through, level=None):
+                # Await matching response AND exact rendered rows; no navigation-idle
+                # assumption. The old status text can survive a view change.
+                from urllib.parse import urlparse, parse_qs
+                def matching(response):
+                    parsed=urlparse(response.url)
+                    q=parse_qs(parsed.query)
+                    return (response.status==200 and
+                            parsed.path.endswith("/boots/"+boot+"/events") and
+                            q.get("after_seq")==[str(after)] and
+                            (level is None or q.get("level")==[level]))
+                page.wait_for_function(
+                    "(expected) => JSON.stringify(Array.from(document.querySelectorAll('#events tr td:first-child'), x=>x.textContent)) === JSON.stringify(expected)",
+                    arg=[str(i) for i in expected], timeout=12000)
+                candidates=[x for x in responses if matching(x)]
+                assert candidates, "No matching successful journal response"
+                payload=candidates[-1].json()
+                assert [e["diag_seq"] for e in payload["events"]]==expected
+                assert payload["through_seq"]==through
+                assert seqs()==[str(i) for i in expected]
+                expect(page.locator("#metadata")).to_contain_text(boot)
+                expect(page.locator("#page-info")).to_contain_text(str(through))
+                expect(page.locator("#status")).to_contain_text("Данные прочитаны")
+                print(f"Journal verified: boot={boot} after={after} through={through} count={len(expected)}",flush=True)
             def select_boot(boot):
                 page.locator("#boot").select_option(boot)
-                settled()
             def refresh():
                 page.locator("#refresh").click()
-                settled()
             try:
                 page.goto(base+"/monitor/engineering")
                 page.locator('input[name="username"]').fill("admin")
@@ -98,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                 page.locator('a[href="/monitor/engineering"]').click()
                 expect(page.locator("#machine")).to_have_text("WAIT_PAYMENT")
                 page.locator("#auto").uncheck()
-                settled()
+                journal([big],boot2,big-100,big)
                 def exact():
                     assert seqs()==[str(big)],seqs()
                     expect(page.locator("#metadata")).to_contain_text(str(big))
@@ -112,30 +134,27 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                 check("BM02-01 exact 64-bit DOM and export",exact)
                 select_boot(boot1)
                 def tail():
-                    assert seqs()==[str(i) for i in range(32,132)],seqs()
+                    journal(list(range(32,132)),boot1,31,131)
                 check("BM02-02 latest 100 sequence numbers",tail)
                 page.locator("#after").fill("0")
                 page.locator("#after").press("Tab")
-                settled()
                 def first():
-                    assert seqs()==[str(i) for i in range(1,101)],seqs()
+                    journal(list(range(1,101)),boot1,0,131)
                     expect(page.locator("#next")).to_be_enabled()
                 check("BM02-03 first page and cursor",first)
                 # Insert after capturing high-water mark; next page must not include it.
                 post(boot1,201,"IDLE",[event(132,"NETWORK","HTTP_RESULT",{"http_code":200})],local_stock=8)
                 page.locator("#next").click()
-                settled()
                 def second():
-                    assert seqs()==[str(i) for i in range(101,132)],seqs()
+                    journal(list(range(101,132)),boot1,100,131)
                     expect(page.locator("#next")).to_be_disabled()
                     expect(page.locator("#page-info")).to_contain_text("131")
                 check("BM02-04 bounded next page despite new arrival",second)
                 page.locator("#after").fill("0")
                 page.locator("#after").press("Tab")
                 page.locator("#level").select_option("WARN")
-                settled()
                 def severity():
-                    assert seqs()==[str(i) for i in range(1,132,2)],seqs()
+                    journal(list(range(1,132,2)),boot1,0,132,"WARN")
                     assert all(v=="WARN" for v in page.locator("#events tr td:nth-child(6)").all_text_contents())
                 check("BM02-05 severity filter",severity)
                 def copy():
@@ -162,16 +181,17 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                 page.wait_for_timeout(5200)
                 refresh()
                 def stale():
+                    journal(list(range(1,132,2)),boot1,0,132,"WARN")
                     expect(page.locator("#freshness")).to_contain_text("stale")
                     expect(page.locator("#machine")).to_have_text("DISPENSING")
                 check("BM02-08 stale receipt explicitly marked",stale)
                 page.locator("#level").select_option("")
-                settled()
+                journal(list(range(1,101)),boot1,0,132)
                 def rapid():
                     page.locator("#boot").select_option(boot2)
                     page.locator("#boot").select_option(boot1)
                     page.locator("#boot").select_option(boot2)
-                    settled()
+                    journal([big],boot2,big-100,big)
                     expect(page.locator("#machine")).to_have_text("WAIT_PAYMENT")
                     expect(page.locator("#local-stock")).to_have_text("0")
                     assert seqs()==[str(big)],seqs()
@@ -186,7 +206,7 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                 check("BM02-10 unknown device clears previous data",empty)
                 page.locator("#device").fill("MTA-001")
                 page.locator("#apply-device").click()
-                settled()
+                journal([big],boot2,big-100,big)
                 expect(page.locator("#machine")).to_have_text("WAIT_PAYMENT")
                 page.screenshot(path=str(OUT/"monitor.png"),full_page=True)
                 # Remove the actual operator cookie; server must deny the next request.
