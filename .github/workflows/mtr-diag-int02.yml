@@ -1,0 +1,54 @@
+name: DIAG-INT-02 capacity and restart pilot
+on:
+  push:
+    branches: [engineering/test-runner]
+    paths: ['.github/workflows/mtr-diag-int02.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
+        schema: [6, 8]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: runner
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: abd1ecbdd4191208518ebd737cdbddc62545bf48
+          path: target
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.13.13'
+          enable-cache: false
+      - name: Run capacity and restart checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $env:INT_EVIDENCE = (Resolve-Path evidence).Path
+          $env:PYTHONUTF8 = '1'
+          $env:PYTHONIOENCODING = 'utf-8'
+          if ((git -C runner rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
+          if ((git -C target rev-parse HEAD) -ne 'abd1ecbdd4191208518ebd737cdbddc62545bf48') { exit 1 }
+          Set-Location target
+          uv sync --locked --python 3.14.10 --group dev --group test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python -u ../runner/engineering/platform_tests/diag_int02.py ${{ matrix.schema }} 2>&1 | Tee-Object "$env:INT_EVIDENCE/integration.log"
+          $integration = $LASTEXITCODE
+          Write-Host "INT02 exit=$integration"
+          if ($integration -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: diag-int02-${{ matrix.os }}-schema${{ matrix.schema }}-${{ github.run_id }}
+          path: evidence/
+          retention-days: 30
