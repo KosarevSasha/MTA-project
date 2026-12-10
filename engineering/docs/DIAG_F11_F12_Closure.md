@@ -1,0 +1,2 @@
+# F11/F12 closure
+BM02 correction 2 run 48491592757 PASSED 12/12, 77s, 2026-12-10 06:57:42–06:58:59 UTC. Audit 48491592628 PASSED 13s. Original logs and JSON report checked. F11 CLOSED: exact ordered locator plus matching response. F12 CLOSED: CSP unchanged. Archive 16375595836 digest from metadata 8b2fd10afea41e262ca55e33b396f62f11340d4b2add9f5477095b4ada84dc89; independent ZIP verification pending. No runtime edits. Scoped browser acceptance only.
