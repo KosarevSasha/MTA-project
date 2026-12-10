@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import closing
 from pathlib import Path
 from mta_project.storage.diagnostic import DiagnosticStore, DiagnosticStorageError
 from mta_project.maintenance.migrations import apply_baseline, inspect
@@ -44,7 +45,8 @@ def request(path,body=None,opener=None):
         with (opener.open(req,timeout=10) if opener else urllib.request.urlopen(req,timeout=10)) as res:
             return res.status,json.load(res)
     except urllib.error.HTTPError as e:
-        return e.code,json.load(e)
+        with closing(e):
+            return e.code,json.load(e)
 def packet(seq, state="IDLE"):
     return dict(protocol_version=1,device_id="MTA-001",firmware_version="INT01",boot_id=boot,dropped_events=0,
         snapshot={"uptime_ms":seq,"state":state,"local_stock":7},
@@ -63,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     op=root/"commercial.db"
     diag=root/"diagnostic.db"
-    with sqlite3.connect(op) as conn:
+    with closing(sqlite3.connect(op)) as conn, conn:
         for name in ("mta_schema.sql","mta_errors.sql"):
             conn.executescript(Path(name).read_text(encoding="utf-8"))
         conn.execute("INSERT INTO products(product_id,name) VALUES ('COLA','Cola')")
@@ -105,10 +107,10 @@ with tempfile.TemporaryDirectory() as tmp:
             opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             opener.open(urllib.request.Request(base+"/login",data=urllib.parse.urlencode({"username":"admin","password":password}).encode(),headers={"Content-Type":"application/x-www-form-urlencoded","Origin":base}),timeout=10).close()
             def stock():
-                with sqlite3.connect(op) as c:
+                with closing(sqlite3.connect(op)) as c:
                     return c.execute("SELECT quantity FROM inventory WHERE device_id='MTA-001' AND product_id='COLA'").fetchone()[0]
             def events():
-                with sqlite3.connect(diag) as c:
+                with closing(sqlite3.connect(diag)) as c:
                     return c.execute("SELECT diag_seq FROM diag_events ORDER BY diag_seq").fetchall()
             def read():
                 return request("/api/v1/diagnostics/MTA-001/boots/"+boot+"/events?limit=500",opener=opener)
@@ -142,7 +144,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert status==200 and [e["diag_seq"] for e in payload["events"]]==list(range(1,22))
             check("INT01-07 concurrent writer reader commercial sales",concurrent_case)
             def locked():
-                with sqlite3.connect(diag,timeout=1) as c:
+                with closing(sqlite3.connect(diag,timeout=1)) as c, c:
                     c.execute("BEGIN IMMEDIATE")
                     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                         d=pool.submit(post,22)
@@ -161,7 +163,7 @@ with tempfile.TemporaryDirectory() as tmp:
             check("INT01-09 independent remote and local stock",remote)
             def integrity():
                 for path in (op,diag):
-                    with sqlite3.connect(path) as c:
+                    with closing(sqlite3.connect(path)) as c:
                         assert c.execute("PRAGMA integrity_check").fetchall()==[("ok",)]
                         assert not c.execute("PRAGMA foreign_key_check").fetchall()
                 assert inspect(op)==schema
@@ -170,7 +172,15 @@ with tempfile.TemporaryDirectory() as tmp:
             proc.terminate()
             try: proc.wait(timeout=5)
             except subprocess.TimeoutExpired: proc.kill();proc.wait()
-    report={"schema":schema,"passed":passed,"failed":failed,"expected":10,"outcome":"PASSED" if len(passed)==10 else "FAILED"}
+    report={"schema":schema,"passed":passed,"failed":failed,"expected":10,
+            "cleanup":"PENDING","outcome":"FAILED"}
     (out/"integration.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     print(json.dumps(report),flush=True)
-sys.exit(0 if len(passed)==10 else 1)
+# TemporaryDirectory has exited successfully. Never suppress cleanup errors.
+assert not root.exists(), "Temporary directory still exists after cleanup"
+report["cleanup"]="PASSED"
+report["outcome"]="PASSED" if len(passed)==10 else "FAILED"
+(out/"integration.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+print("PASS INT01-CLEANUP temporary directory removed",flush=True)
+print(json.dumps(report),flush=True)
+sys.exit(0 if report["outcome"]=="PASSED" else 1)

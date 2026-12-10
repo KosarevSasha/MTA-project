@@ -1,4 +1,4 @@
-name: DIAG-INT-01 integration and regression correction 1
+name: DIAG-INT-01 integration and regression correction 2
 on:
   push:
     branches: [engineering/test-runner]
