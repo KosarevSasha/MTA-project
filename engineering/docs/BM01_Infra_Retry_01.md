@@ -1,0 +1,1 @@
+BM-01 run 48488374404 failed before browser startup: Playwright 1.51.0 cannot install Chromium on ubuntu26.04-x64. 15 s, 06:33:54–06:34:09 UTC 2026-12-10. No functional verdict, no artifact (empty directory). Retry on Ubuntu 24.04; same target SHA, Python, Playwright and 12 checks. Capture setup log for evidence. No server changes. Infrastructure retry 1.
