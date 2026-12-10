@@ -1,4 +1,4 @@
-name: BM-02 Chromium extended engineering monitor correction 1
+name: BM-02 Chromium extended engineering monitor correction 2
 on:
   push:
     branches: [engineering/test-runner]

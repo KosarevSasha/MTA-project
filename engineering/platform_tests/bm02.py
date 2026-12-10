@@ -94,9 +94,8 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                             parsed.path.endswith("/boots/"+boot+"/events") and
                             q.get("after_seq")==[str(after)] and
                             (level is None or q.get("level")==[level]))
-                page.wait_for_function(
-                    "(expected) => JSON.stringify(Array.from(document.querySelectorAll('#events tr td:first-child'), x=>x.textContent)) === JSON.stringify(expected)",
-                    arg=[str(i) for i in expected], timeout=12000)
+                expect(page.locator("#events tr td:first-child")).to_have_text(
+                    [str(i) for i in expected], timeout=12000)
                 candidates=[x for x in responses if matching(x)]
                 assert candidates, "No matching successful journal response"
                 payload=candidates[-1].json()
