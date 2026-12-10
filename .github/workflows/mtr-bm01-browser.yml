@@ -1,4 +1,4 @@
-name: BM-01 Chromium engineering monitor pilot infrastructure retry 1
+name: BM-01 Chromium engineering monitor pilot correction 1
 on:
   push:
     branches: [engineering/test-runner]

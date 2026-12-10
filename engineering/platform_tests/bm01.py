@@ -112,12 +112,34 @@ with tempfile.TemporaryDirectory() as tmp, (OUT / "server.log").open("wb") as lo
                 page.locator("#boot").select_option(boot2)
                 expect(page.locator("#machine")).to_have_text("WAIT_PAYMENT")
                 post(boot2,300,"DISPENSING",[event(4,"STATE","CHANGED",{"from":"WAIT_PAYMENT","to":"DISPENSING"})],local_stock=0,motor_command=True)
-                page.locator("#refresh").click()
+                with page.expect_response(lambda response: "/api/v1/monitor/MTA-001" in response.url, timeout=12000):
+                    page.locator("#refresh").click()
                 check("BM01-08 manual refresh", lambda: expect(page.locator("#machine")).to_have_text("DISPENSING"))
-                page.locator("#auto").check()
-                post(boot2,400,"SUCCESS",[event(5,"STATE","CHANGED",{"from":"DISPENSING","to":"SUCCESS"})],local_stock=0,motor_command=False)
-                check("BM01-09 auto refresh", lambda: expect(page.locator("#machine")).to_have_text("SUCCESS"))
+                def automatic():
+                    # Complete the preceding request chain before starting the timer.
+                    page.wait_for_function("() => !document.hidden")
+                    expect(page.locator("#events tr")).to_have_count(4)
+                    # Observe completion of the manual refresh, including remote stock.
+                    page.wait_for_function("() => document.querySelector('#status').textContent.includes('Данные прочитаны')")
+                    post(boot2,400,"SUCCESS",[event(5,"STATE","CHANGED",{"from":"DISPENSING","to":"SUCCESS"})],local_stock=0,motor_command=False)
+                    started = time.monotonic()
+                    with page.expect_response(
+                        lambda response: "/api/v1/diagnostics/MTA-001/snapshot" in response.url
+                        and response.request.method == "GET" and response.status == 200,
+                        timeout=12000,
+                    ) as observed:
+                        page.locator("#auto").check()
+                    response = observed.value
+                    elapsed = time.monotonic() - started
+                    payload = response.json()
+                    assert payload["boot"]["boot_id"] == boot2
+                    assert payload["snapshot"]["data"]["state"] == "SUCCESS"
+                    expect(page.locator("#machine")).to_have_text("SUCCESS", timeout=12000)
+                    print(f"BM01-09 automatic snapshot response: {elapsed:.3f}s", flush=True)
+                check("BM01-09 auto refresh", automatic)
                 page.locator("#auto").uncheck()
+                expect(page.locator("#events tr")).to_have_count(5)
+                page.wait_for_function("() => document.querySelector('#status').textContent.includes('Данные прочитаны')")
                 page.screenshot(path=str(OUT/"monitor.png"),full_page=True)
                 page.route("**/api/v1/diagnostics/**",lambda route: route.abort())
                 page.locator("#refresh").click()
